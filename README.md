@@ -1,2 +1,93 @@
-# touchbud-legacy-adb
-Java compatibility adapter for authorized ADB connections to older Android devices.
+# Touchbud Legacy ADB
+
+A small Java compatibility adapter for authorized ADB-over-TCP connections to older Android devices. Some embedded Android 4.x and 6.x devices still provide useful services but speak an earlier version of the ADB protocol. This adapter lets Java applications retain support for such devices without requiring a local ADB server or replacing their operating system.
+
+**Status:** 0.1.0 development snapshot. The implementation is derived from a field-tested adapter in a maintained device-management application. The extracted library itself is not yet a verified hardware-tested release. Ten dependency-free protocol checks are included; the full Maven verification must run before release.
+
+## What it fixes
+
+| Compatibility issue | Adapter behavior |
+| --- | --- |
+| Early daemons omit the `features=` field in the connection banner | Accepts the connection and treats feature negotiation as absent. |
+| Devices without `shell_v2` do not recognize the newer shell service | Uses the classic `shell:` request for single commands. |
+| Early daemons advertise a small maximum payload (often 4 KiB) | Sends legacy file transfers one packet at a time, waiting for each acknowledgement. |
+| A sync stream closes or refuses an acknowledgement | Aborts the transfer instead of continuing to send data. |
+| An incompatible dadb version lacks required internal symbols | Rejects legacy file transfers explicitly instead of silently disabling pacing. |
+
+The upstream [dadb](https://github.com/mobile-dev-inc/dadb) library supplies the ADB transport and most operations. We pin `dev.mobile:dadb:1.2.7` because the adapter depends on specific internal ABI symbols. Whether later versions need these workarounds must be independently retested; the adapter makes no claim about current upstream releases.
+
+## Build and test
+
+Requirements: a JDK 17+ and Maven 3.9+ (with access to Maven Central).
+
+```sh
+mvn verify
+mvn install
+```
+
+The dependency-free tests can also run without Maven:
+
+```sh
+sh scripts/test-core.sh
+```
+
+For another Maven project, after building and installing the local snapshot:
+
+```xml
+<dependency>
+  <groupId>io.touchbud</groupId>
+  <artifactId>legacy-adb</artifactId>
+  <version>0.1.0-SNAPSHOT</version>
+</dependency>
+```
+
+This version is **not published to Maven Central**.
+
+## Use
+
+The target device must be yours or one you are explicitly authorized to administer, with ADB-over-TCP enabled and reachable on a trusted network. Use an existing ADB key pair and approve the device's debugging authorization prompt when required. Never expose an ADB TCP port directly to the public internet.
+
+```java
+import dadb.AdbKeyPair;
+import dadb.Dadb;
+import io.touchbud.legacyadb.LegacyAdb;
+
+import java.io.File;
+
+class Example {
+    static void run(String host, int port, AdbKeyPair key) throws Exception {
+        try (Dadb adb = LegacyAdb.create(host, port, key)) {
+            System.out.println(adb.shell("getprop ro.build.version.release").getOutput());
+            // Use an explicitly authorized test device and a controlled file.
+            adb.push(new File("hello.txt"), "/data/local/tmp/legacy-adb-test.txt", 0644,
+                     System.currentTimeMillis());
+        }
+    }
+}
+```
+
+For a silent trust check, use the overload with `offerPublicKey = false`; an untrusted key causes an authorization error instead of prompting. This adapter never bypasses device authorization.
+
+## Compatibility and limitations
+
+- **Client**: Java/JVM 17; Android integration requires a compatible build toolchain and support for dadb's Java library APIs. For Android host versions lacking `java.util.Base64`, configure core-library desugaring and test the actual runtime; the host and target requirements are distinct.
+- **Target**: Android 4.x and newer over authorized, classic TCP ADB; actual support varies with device vendor, firmware and network.
+- **Classic shell:** the legacy protocol does not report an exit status or separate stderr. For compatibility with dadb 1.2.7, `shell()` returns a synthetic exit code of zero; **this does not mean the command succeeded**. Inspect the returned output. Interactive `openShell()` requires shell v2.
+- **Transfers:** use the public `push()` methods for the paced legacy path. Raw streams and direct `openSync()` are not paced by this adapter. Other dadb methods are delegated; they are not all guaranteed on legacy targets.
+- **Operations:** the initial socket connection and authorization have deadlines. Established operations may block; callers should enforce an operation deadline and close the connection on cancellation.
+- This is not a wireless-debugging pairing client, device-discovery scanner, security bypass, firmware flasher or remote-control server. It does not enable TCP ADB, acquire credentials or grant permissions.
+- Because the adapter uses internal dadb ABI symbols, the pinned version and ABI regression test are part of its compatibility contract.
+
+## Tests
+
+`scripts/test-core.sh` exercises feature parsing, classic shell output, packet size validation, exact packet contents, acknowledgement failure and transport failure. `mvn verify` adds a dadb ABI compatibility test and loopback handshake/classic shell fixtures. The tests use artificial protocol data, not customer records.
+
+Before publishing a release, verify on authorized Android 4.4, Android 6 and modern Android devices with a non-sensitive test file. See [RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md).
+
+## Upstream
+
+The preferred long-term outcome is to contribute generally useful, tested fixes to dadb itself. This adapter is intentionally small. Bug reports and improvements that apply to other implementations are welcome; never include private device keys, network addresses, customer data or logs containing credentials.
+
+## License
+
+Apache License 2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE).

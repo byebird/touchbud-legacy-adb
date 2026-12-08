@@ -1,0 +1,10 @@
+Touchbud Legacy ADB
+Copyright 2026 Touchbud contributors
+
+This adapter interoperates with dadb, a Kotlin/Java ADB library
+Copyright (c) 2021 mobile.dev inc.
+Licensed under the Apache License, Version 2.0.
+https://github.com/mobile-dev-inc/dadb
+
+dadb and Okio are external dependencies, not bundled in this source release.
+Their respective licenses and notices apply to those components.

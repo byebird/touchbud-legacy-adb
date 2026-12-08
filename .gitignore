@@ -1,0 +1,16 @@
+target/
+build/
+*.class
+*.jar
+.idea/
+.vscode/
+*.iml
+local.properties
+*.jks
+*.keystore
+*.pem
+adbkey
+adbkey.pub
+.env
+.env.*
+.DS_Store

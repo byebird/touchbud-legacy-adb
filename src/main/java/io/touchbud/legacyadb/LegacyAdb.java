@@ -1,0 +1,441 @@
+// SPDX-License-Identifier: Apache-2.0
+package io.touchbud.legacyadb;
+
+import java.util.logging.Logger;
+
+import java.io.File;
+import java.io.IOException;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
+import java.net.InetSocketAddress;
+import java.net.Socket;
+import java.net.SocketTimeoutException;
+import java.nio.charset.Charset;
+import java.util.List;
+import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+import dadb.AdbConnection;
+import dadb.AdbKeyPair;
+import dadb.AdbMessage;
+import dadb.AdbReader;
+import dadb.AdbShellResponse;
+import dadb.AdbShellStream;
+import dadb.AdbStream;
+import dadb.AdbStreamClosed;
+import dadb.AdbStreamImpl;
+import dadb.AdbSyncStream;
+import dadb.AdbWriter;
+import dadb.Constants;
+import dadb.Dadb;
+
+import okio.Buffer;
+import okio.BufferedSink;
+import okio.BufferedSource;
+import okio.Okio;
+import okio.Sink;
+import okio.Timeout;
+
+/**
+ * A compatibility adapter for dadb 1.2.7. It supports authorized TCP ADB
+ * connections to devices that predate feature negotiation and shell v2.
+ * This class uses dadb internal ABI symbols; do not upgrade the dependency
+ * without running compatibility tests.
+ */
+public final class LegacyAdb {
+
+    private LegacyAdb() { }
+
+    private static final int CONNECT_TIMEOUT_MS = 5000;
+    private static final int CONNECT_RETRY_TIMEOUT_MS = 10000;
+
+    private static final int HANDSHAKE_TIMEOUT_MS = 15000;
+
+    private static final Charset UTF_8 = Charset.forName("UTF-8");
+
+    private static final Logger LOG = Logger.getLogger(LegacyAdb.class.getName());
+
+    private static final Bridges BRIDGES = Bridges.resolve();
+
+    private static final class Bridges {
+        final Method adbWriter, localId, remoteId, nextMessage;
+
+        private Bridges(Method adbWriter, Method localId, Method remoteId, Method nextMessage) {
+            this.adbWriter = adbWriter; this.localId = localId;
+            this.remoteId = remoteId;   this.nextMessage = nextMessage;
+        }
+
+        static Bridges resolve() {
+            try {
+                return new Bridges(one("access$getAdbWriter$p", AdbStreamImpl.class),
+                                   one("access$getLocalId$p", AdbStreamImpl.class),
+                                   one("access$getRemoteId$p", AdbStreamImpl.class),
+                                   one("access$nextMessage", AdbStreamImpl.class, int.class));
+            } catch (Throwable t) {
+                LOG.warning("dadb legacy-pacing ABI unavailable; legacy pushes will fail safely: " + t);
+                return null;
+            }
+        }
+
+        private static Method one(String name, Class<?>... args) throws NoSuchMethodException {
+            Method m = AdbStreamImpl.class.getDeclaredMethod(name, args);
+            m.setAccessible(true);
+            return m;
+        }
+    }
+
+    /**
+     * Open an authorized ADB connection, offering the caller's public key if needed.
+     * The remote device must already have TCP ADB enabled, and must accept the key.
+     */
+    public static Dadb create(String host, int port, AdbKeyPair keyPair) throws IOException {
+        return create(host, port, keyPair, HANDSHAKE_TIMEOUT_MS, true, null);
+    }
+
+    /** The remote ADB daemon did not accept the caller's authentication key. */
+    public static final class AdbUnauthorizedException extends IOException {
+        private static final long serialVersionUID = 1L;
+
+        AdbUnauthorizedException(String message, Throwable cause) {
+            super(message, cause);
+        }
+    }
+
+    /**
+     * Open an authorized ADB connection with configurable authorization-prompt handling.
+     * @param host target hostname or address
+     * @param port target ADB TCP port
+     * @param keyPair ADB key pair; required if the peer demands authorization
+     * @param promptTimeoutMs positive timeout for the device's key approval prompt
+     * @param offerPublicKey whether to offer the key when it is not already trusted
+     * @param keyOffered optional flag set once a public key is offered
+     */
+    public static Dadb create(String host, int port, AdbKeyPair keyPair, int promptTimeoutMs,
+                              boolean offerPublicKey, AtomicBoolean keyOffered) throws IOException {
+        if (promptTimeoutMs <= 0) throw new IllegalArgumentException("prompt timeout must be positive");
+        Socket socket = connect(host, port);
+        try {
+            socket.setSoTimeout(HANDSHAKE_TIMEOUT_MS);
+            LegacyDadb dadb = handshake(
+                    new AdbReader(Okio.source(socket)), new AdbWriter(Okio.sink(socket)),
+                    keyPair, socket, promptTimeoutMs, offerPublicKey, keyOffered);
+            socket.setSoTimeout(0);
+            return dadb;
+        } catch (IOException e) {
+            closeQuietly(socket);
+            throw e;
+        } catch (RuntimeException e) {
+            closeQuietly(socket);
+            throw e;
+        }
+    }
+
+    private static Socket connect(String host, int port) throws IOException {
+        InetSocketAddress address = new InetSocketAddress(host, port);
+        Socket socket = new Socket();
+        try {
+            socket.connect(address, CONNECT_TIMEOUT_MS);
+            return socket;
+        } catch (SocketTimeoutException first) {
+            closeQuietly(socket);
+            LOG.info("adb: connection did not answer in "
+                    + CONNECT_TIMEOUT_MS + "ms - trying once more");
+        } catch (IOException first) {
+            closeQuietly(socket);
+            throw first;
+        }
+
+        Socket retry = new Socket();
+        try {
+            retry.connect(address, CONNECT_RETRY_TIMEOUT_MS);
+            return retry;
+        } catch (IOException e) {
+            closeQuietly(retry);
+            throw e;
+        }
+    }
+
+    private static LegacyDadb handshake(AdbReader reader, AdbWriter writer,
+                                        AdbKeyPair keyPair, Socket socket, int promptTimeoutMs,
+                                        boolean offerPublicKey, AtomicBoolean keyOffered)
+            throws IOException {
+        writer.writeConnect();
+        AdbMessage message = reader.readMessage();
+
+        if (message.getCommand() == Constants.CMD_AUTH) {
+            if (keyPair == null) throw new IOException("the target wants authorisation, we have no key");
+            if (message.getArg0() != Constants.AUTH_TYPE_TOKEN)
+                throw new IOException("unsupported auth type: " + message.getArg0());
+            writer.writeAuth(Constants.AUTH_TYPE_SIGNATURE, keyPair.signPayload$dadb(message));
+            message = reader.readMessage();
+
+            if (message.getCommand() == Constants.CMD_AUTH) {
+                if (!offerPublicKey)
+                    throw new AdbUnauthorizedException("the device does not trust this key yet", null);
+                writer.writeAuth(Constants.AUTH_TYPE_RSA_PUBLIC, keyPair.getPublicKeyBytes$dadb());
+                if (keyOffered != null) keyOffered.set(true);
+
+                socket.setSoTimeout(promptTimeoutMs);
+                try {
+                    message = reader.readMessage();
+                } catch (Exception e) {
+
+                    if (e instanceof IOException)
+                        throw new AdbUnauthorizedException(
+                                e.getMessage() != null ? e.getMessage() : e.toString(), e);
+                    throw e;
+                }
+                if (message.getCommand() != Constants.CMD_CNXN)
+                    throw new AdbUnauthorizedException("connection refused: " + message, null);
+            }
+        }
+        if (message.getCommand() != Constants.CMD_CNXN)
+            throw new IOException("connection refused: " + message);
+
+        String banner = new String(message.getPayload(), UTF_8);
+        Set<String> features = parseFeatures(banner);
+
+        int version = message.getArg0();
+        int maxPayloadSize = LegacyProtocol.requireMaxPayload(message.getArg1());
+        return new LegacyDadb(
+                new AdbConnection(reader, writer, socket, features, version, maxPayloadSize),
+                version, maxPayloadSize, features);
+    }
+
+    static Set<String> parseFeatures(String banner) {
+        return LegacyProtocol.parseFeatures(banner);
+    }
+
+    private static void closeQuietly(AutoCloseable c) {
+        try { c.close(); } catch (Exception ignored) { }
+    }
+
+    private static final class LegacyDadb implements Dadb {
+
+        private final AdbConnection connection;
+
+        private final boolean shellV2;
+
+        private final boolean legacy;
+
+        private final int version;
+        private final int maxPayloadSize;
+        private final Set<String> features;
+
+        LegacyDadb(AdbConnection connection, int version, int maxPayloadSize, Set<String> features) {
+            this.connection = connection;
+            this.version = version;
+            this.maxPayloadSize = maxPayloadSize;
+            this.features = features;
+            this.shellV2 = features.contains("shell_v2");
+            this.legacy = features.isEmpty();
+        }
+
+        @Override public AdbStream open(String destination) throws IOException {
+            return connection.open(destination);
+        }
+
+        @Override public boolean supportsFeature(String feature) {
+            return connection.supportsFeature(feature);
+        }
+
+        // Classic shell has no exit status or distinct stderr: consult the actual output.
+        @Override public AdbShellResponse shell(String command) throws IOException {
+            return shellV2 ? Dadb.DefaultImpls.shell(this, command) : legacyShell(command);
+        }
+
+        @Override public AdbShellStream openShell(String command) throws IOException {
+
+            if (!shellV2) throw new IOException(
+                    "this device has no shell v2; use shell() for a single command");
+            return Dadb.DefaultImpls.openShell(this, command);
+        }
+
+        private AdbShellResponse legacyShell(String command) throws IOException {
+            AdbStream stream = connection.open("shell:" + command);
+            try {
+                Buffer collected = new Buffer();
+                BufferedSource source = stream.getSource();
+                try {
+                    while (source.read(collected, 8192L) != -1L) {  }
+                } catch (AdbStreamClosed closed) {
+
+                }
+                return new AdbShellResponse(LegacyProtocol.tidyShellOutput(collected.readUtf8()), "", 0);
+            } finally {
+                closeQuietly(stream);
+            }
+        }
+
+        @Override public void push(File src, String remotePath, int mode, long lastModifiedMs)
+                throws IOException {
+            if (!legacy) {
+                Dadb.DefaultImpls.push(this, src, remotePath, mode, lastModifiedMs);
+                return;
+            }
+            okio.Source source = Okio.source(src);
+            try {
+                push(source, remotePath, mode, lastModifiedMs);
+            } finally {
+                closeQuietly(source);
+            }
+        }
+
+        @Override public void push(okio.Source source, String remotePath, int mode, long lastModifiedMs)
+                throws IOException {
+            if (!legacy) {
+                Dadb.DefaultImpls.push(this, source, remotePath, mode, lastModifiedMs);
+                return;
+            }
+
+            if (BRIDGES == null) {
+                throw new IOException("legacy pacing is unavailable; check the pinned dadb version");
+            }
+            AdbStream stream = connection.open("sync:");
+            if (!(stream instanceof AdbStreamImpl)) {
+                closeQuietly(stream);
+                throw new IOException("dadb stream type does not support legacy pacing");
+            }
+            AdbSyncStream sync;
+            try {
+                sync = new AdbSyncStream(new PacedStream((AdbStreamImpl) stream, maxPayloadSize));
+            } catch (IOException e) {
+
+                closeQuietly(stream);
+                throw e;
+            }
+            try {
+                sync.send(source, remotePath, mode, lastModifiedMs);
+            } finally {
+                closeQuietly(sync);
+            }
+        }
+
+        @Override public void pull(File dst, String remotePath) throws IOException {
+            Dadb.DefaultImpls.pull(this, dst, remotePath);
+        }
+
+        @Override public void pull(okio.Sink sink, String remotePath) throws IOException {
+            Dadb.DefaultImpls.pull(this, sink, remotePath);
+        }
+
+        @Override public AdbSyncStream openSync() throws IOException {
+            return Dadb.DefaultImpls.openSync(this);
+        }
+
+        @Override public void install(File file, String... options) throws IOException {
+            Dadb.DefaultImpls.install(this, file, options);
+        }
+
+        @Override public void installMultiple(List<? extends File> apks, String... options)
+                throws IOException {
+            Dadb.DefaultImpls.installMultiple(this, apks, options);
+        }
+
+        @Override public void uninstall(String packageName) throws IOException {
+            Dadb.DefaultImpls.uninstall(this, packageName);
+        }
+
+        @Override public AdbStream execCmd(String... command) throws IOException {
+            return Dadb.DefaultImpls.execCmd(this, command);
+        }
+
+        @Override public AdbStream abbExec(String... command) throws IOException {
+            return Dadb.DefaultImpls.abbExec(this, command);
+        }
+
+        @Override public void root() throws IOException {
+            Dadb.DefaultImpls.root(this);
+        }
+
+        @Override public void unroot() throws IOException {
+            Dadb.DefaultImpls.unroot(this);
+        }
+
+        @Override public AutoCloseable tcpForward(int hostPort, int targetPort)
+                throws InterruptedException {
+            return Dadb.DefaultImpls.tcpForward(this, hostPort, targetPort);
+        }
+
+        @Override public void close() {
+            connection.close();
+        }
+
+        @Override public String toString() {
+            String line = String.format("link: protocol 0x%08x, max payload %d bytes, features %s",
+                    version, maxPayloadSize, features.isEmpty() ? "none announced" : features);
+
+            if (legacy) line += BRIDGES == null ? ", paced push UNAVAILABLE" : ", paced push";
+            return line;
+        }
+    }
+
+    private static final class PacedStream implements AdbStream {
+
+        private final AdbStreamImpl inner;
+
+        private final BufferedSink sink;
+
+        PacedStream(final AdbStreamImpl inner, final int maxPayloadSize) throws IOException {
+            this.inner = inner;
+
+            final AdbWriter writer;
+            final int localId, remoteId;
+            try {
+                writer = (AdbWriter) BRIDGES.adbWriter.invoke(null, inner);
+                localId = (Integer) BRIDGES.localId.invoke(null, inner);
+                remoteId = (Integer) BRIDGES.remoteId.invoke(null, inner);
+            } catch (ReflectiveOperationException e) {
+                throw new IOException("cannot reach dadb's stream writer", e);
+            }
+            final Method nextMessage = BRIDGES.nextMessage;
+
+            final LegacyProtocol.PacedSender sender = new LegacyProtocol.PacedSender(
+                    maxPayloadSize, (packet, length) -> {
+                writer.writeWrite(localId, remoteId, packet, 0, length);
+                try {
+                    // A missing acknowledgement means the stream closed or failed.
+                    return nextMessage.invoke(null, inner, Constants.CMD_OKAY) != null;
+                } catch (InvocationTargetException e) {
+                    Throwable cause = e.getCause();
+                    if (cause instanceof IOException) throw (IOException) cause;
+                    throw new IOException("the device never acknowledged a packet", cause);
+                } catch (IllegalAccessException e) {
+                    throw new IOException("cannot wait for the device", e);
+                }
+            });
+            this.sink = Okio.buffer(new Sink() {
+                @Override public void write(Buffer source, long byteCount) throws IOException {
+                    if (byteCount < 0 || byteCount > source.size()) {
+                        throw new IllegalArgumentException("invalid byte count");
+                    }
+                    while (byteCount > 0) {
+                        int n = (int) Math.min(byteCount, maxPayloadSize);
+                        byte[] bytes = source.readByteArray(n);
+                        sender.accept(bytes, 0, n);
+                        byteCount -= n;
+                    }
+                }
+
+                @Override public void flush() throws IOException {
+                    sender.flush();
+                }
+
+                @Override public Timeout timeout() {
+                    // Callers should apply an operation deadline and close the connection on timeout.
+                    return Timeout.NONE;
+                }
+
+                @Override public void close() throws IOException {
+                    sender.flush();
+                }
+            });
+        }
+
+        @Override public BufferedSource getSource() { return inner.getSource(); }
+
+        @Override public BufferedSink getSink() { return sink; }
+
+        @Override public void close() { inner.close(); }
+    }
+}
