@@ -2,7 +2,7 @@
 
 A small Java compatibility adapter for authorized ADB-over-TCP connections to older Android devices. Some embedded Android 4.x and 6.x devices still provide useful services but speak an earlier version of the ADB protocol. This adapter lets Java applications retain support for such devices without requiring a local ADB server or replacing their operating system.
 
-**Status:** 0.1.0 development snapshot. The implementation is derived from a field-tested adapter in a maintained device-management application. The extracted library itself is not yet a verified hardware-tested release. Ten dependency-free protocol checks are included; the full Maven verification must run before release.
+**Status:** 0.1.0 development snapshot. The implementation is derived from a field-tested adapter in a maintained device-management application. The extracted library itself is not yet a verified hardware-tested release. GitHub Actions has verified the Maven build on Java 17, including the dadb ABI and loopback tests, and all ten dependency-free protocol regression checks. Physical-device retesting remains a release gate.
 
 ## What it fixes
 
