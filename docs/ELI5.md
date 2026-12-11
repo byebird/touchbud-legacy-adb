@@ -14,6 +14,8 @@ One day, we found some of these robots asleep in dusty garages. Their screens st
 
 So we built a little translator called **Touchbud Legacy ADB**.
 
+At [Touchbud](https://touchbud.com), we help screens show menus, pictures and signs that tell people where to go. We can send them new pictures from far away. Our little translator is part of our effort to help older screens do those jobs too.
+
 ```mermaid
 flowchart LR
     A["Computer 💻"] <-->|"Messages"| B["Little translator 🤖"]
@@ -66,6 +68,8 @@ Egy nap poros garázsokban találtunk néhány alvó robotot. A kijelzőjük mé
 
 Ezért építettünk egy kis tolmácsot, akit **Touchbud Legacy ADB**-nek hívnak.
 
+A [Touchbudnál](https://touchbud.com) segítünk a kijelzőknek étlapokat, képeket és útbaigazító táblákat mutatni. Messziről is küldhetünk nekik új képeket. A kis tolmácsunkkal azt szeretnénk, hogy a régebbi kijelzők is tovább végezhessék ezeket a feladatokat.
+
 ### Az építőkockavár utazása
 
 Képzeld el, hogy egy apró építőkockákból épített nagy várat szeretnénk elküldeni egy öreg robotnak. A postaládája nagyon kicsi, ezért a tolmács apró dobozokban küldi a darabokat, és mindig megvárja, amíg a robot azt mondja: „Megkaptam!”
@@ -111,6 +115,8 @@ Es waren einmal kleine Roboter, die Bilder, Speisekarten und Plakate zeigten. Ma
 Eines Tages fanden wir einige dieser Roboter schlafend in staubigen Garagen. Ihre Bildschirme leuchteten noch, ihre Touchscreens reagierten auf kleine Finger, und ihre Kameras konnten noch sehen. Um Bilder zu zeigen, brauchten sie keinen neuen App-Store. Sie brauchten jemanden, der ihre Sprache noch verstand.
 
 Deshalb bauten wir einen kleinen Übersetzer namens **Touchbud Legacy ADB**.
+
+Bei [Touchbud](https://touchbud.com) helfen wir Bildschirmen, Speisekarten, Bilder und Wegweiser zu zeigen. Wir können ihnen auch aus der Ferne neue Bilder schicken. Unser kleiner Übersetzer soll dazu beitragen, dass ältere Bildschirme diese Aufgaben weiterhin erledigen können.
 
 ### Die Reise der Bausteinburg
 
