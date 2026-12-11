@@ -24,6 +24,16 @@ Older operating systems still have security limitations; this adapter does not p
 
 — Balázs Szaradics, founder of Touchbud
 
+## Where this project comes from
+
+[Touchbud](https://touchbud.com) develops modular digital signage and interactive information systems: from remotely managed posters and videos to digital menus, product catalogues, wayfinding and touchscreen information points. Our work also involves remote device management, maintenance and reliable content delivery in real-world installations.
+
+Working with existing displays from different manufacturers and generations is a natural part of that work. Legacy ADB grew out of the technical challenges we encountered there. We want to make useful, compatible hardware last longer where it can be operated safely, rather than make replacement the default.
+
+This open-source library is a separate, vendor-independent contribution. It does not require a Touchbud subscription or account, and the experimental improvements are not yet a production RemoteDroid feature.
+
+Project background: [touchbud.com](https://touchbud.com).
+
 **Status:** 0.1.0 development snapshot. The implementation is derived from a field-tested adapter in a maintained device-management application. The extracted public snapshot passed all 11 opt-in physical hardware checks on an Amazon Fire TV Stick 4K Plus (Android 13), including verified 1, 10 and 50 MiB transfers, deadlines, cancellation and reconnection. It is not yet a qualified legacy-device release. GitHub Actions has verified the Maven build on Java 17, including the dadb ABI and loopback tests, and all ten dependency-free protocol regression checks. Independent legacy-device hardware qualification remains a release gate.
 
 **Experimental hardware milestone (11 December 2026):** the updated desktop Java adapter passed [9/9 selected physical checks against Android 4.4.4 / RK3188](https://github.com/byebird/touchbud-legacy-adb/blob/experiment/android6-framed-sync/FIELD_TESTS.md#physical-android-444-target-qualification--2026-12-11), including verified 1 and 10 MiB native transfers in separate runs, timeout, cancellation and reconnection. The 10 MiB check completed in 725.385 s with a 4096-byte outgoing profile; all 27 automated tests passed on that experimental source. Android 6.0.1 loopback passed 11/11 on the checksum-corrected experimental tester; Android 13 passed 11/11 on an earlier public build. The 50 MiB KitKat run was blocked before transfer by network reachability; standalone API 19 host authorization and modern regression on the exact candidate remain open. No stable release or preview APK was replaced.
