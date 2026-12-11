@@ -136,6 +136,24 @@ An interrupted or failed verification can leave the destination changed.
 
 Before publishing a release, verify on authorized devices from multiple vendors, starting with Android 4.4, Android 6 and a modern Android version. Record the firmware, transport and individual operations that passed. See [RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md).
 
+## Opt-in physical-device qualification (Windows)
+
+The [hardware runner](src/test/java/io/touchbud/legacyadb/HardwareQualification.java) and [PowerShell launcher](scripts/hardware-test.ps1) build the exact clean Git checkout, run the ordinary Maven tests, and exercise the public Java adapter directly over authorized TCP ADB. Ordinary CI never connects to hardware.
+
+From a clean checkout in PowerShell, use the device's actual `ro.product.model` value and its authorized private LAN address (replace the examples):
+
+```powershell
+.\scripts\hardware-test.ps1 -TargetHost 192.168.1.100 -ExpectedModel 'ACTUAL_MODEL' -GenerateKey -AllowKeyOffer
+```
+
+If exactly one already-authorized IPv4 TCP device is listed by `adb devices`, omit `-TargetHost` to select it. No network scanning or automatic ADB enabling is performed. The expected model is checked before any file transfer. Use `-KeyDirectory` for an existing compatible dadb key pair; the default dedicated key directory is outside the repository. `-GenerateKey` creates a pair only when neither key file exists. `-AllowKeyOffer` explicitly permits the standard authorization prompt, which must be approved on the device when necessary. Subsequent runs with a trusted key need neither flag.
+
+The optional `-InstallPrerequisites` flag attempts to install missing Git, JDK and Maven packages through WinGet; if a package is unavailable or installation requires approval, follow the installer or install the tool from its official source. Alternatively install Git, JDK 17+ and Maven 3.9+ beforehand. A standalone downloaded copy of the launcher supports `-Clone` to clone the public main branch into a new workspace.
+
+The runner checks the handshake, identity, shell output, verified push and independent read-back of 1, 10 and 50 MiB test files, SHA-256, timeout, cancellation, reconnection and 100 sequential shell commands. Use `-SizesMiB 1,10` or `-Iterations 20` to shorten the run. Only unique temporary files under `/data/local/tmp` are written; cleanup is attempted even after failure. No APK is installed or firmware changed. Run on a test device with adequate free space, not a production display. If the connection drops during cleanup, inspect and remove only the test's own leftover files.
+
+The local `target/hardware-report-*.md` records the source commit, hardware metadata and individual PASS/FAIL results. Review before sharing; nothing is automatically uploaded. This runner does not itself constitute a completed physical-device test, and a modern device pass does not replace tests against legacy targets.
+
 ## Upstream
 
 The preferred long-term outcome is to contribute generally useful, tested fixes to dadb itself. This adapter is intentionally small. Bug reports and improvements that apply to other implementations are welcome; never include private device keys, network addresses, customer data or logs containing credentials.
