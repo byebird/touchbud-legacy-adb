@@ -34,7 +34,7 @@ public final class MainActivity extends Activity {
         panel.setPadding(p,p,p,p);
         root.addView(panel);
         TextView heading = new TextView(this);
-        heading.setText("Legacy ADB Tester");
+        heading.setText("Legacy ADB KitKat Tester (experimental)");
         heading.setTextSize(24);
         panel.addView(heading);
         TextView subtitle = new TextView(this);
@@ -88,7 +88,7 @@ public final class MainActivity extends Activity {
         });
         File[] reports = new File(getFilesDir(),"reports").listFiles((dir,name)->name.endsWith(".md"));
         if(reports != null && reports.length>0 && !ACTIVE.get()) {
-            Arrays.sort(reports,Comparator.comparingLong(File::lastModified).reversed());
+            Arrays.sort(reports,(a,b) -> Long.compare(b.lastModified(),a.lastModified()));
             lastReport=reports[0];
             try {
                 String previous=readReport(lastReport);
