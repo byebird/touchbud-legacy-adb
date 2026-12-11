@@ -25,11 +25,13 @@ public final class AndroidQualification {
     private final PrintWriter report;
     private final File cache;
     private final Consumer<String> progress;
+    private final int frameLimit;
+    private boolean daemonChanged;
     private int failures;
     private int passes;
 
     AndroidQualification(String host, int port, AdbKeyPair key, boolean allowOffer,
-                                  String expectedModel, PrintWriter report, File cache, Consumer<String> progress) {
+                                  String expectedModel, PrintWriter report, File cache, Consumer<String> progress, int frameLimit) {
         this.host = host;
         this.port = port;
         this.key = key;
@@ -38,6 +40,7 @@ public final class AndroidQualification {
         this.report = report;
         this.cache = cache;
         this.progress = progress;
+        this.frameLimit = frameLimit;
     }
 
     private Dadb connect(boolean offer) throws IOException {
@@ -126,6 +129,7 @@ public final class AndroidQualification {
         File returned = null;
         boolean createdByTest = false;
         Throwable primary = null;
+        String beforeDaemon = null;
         String nonce = UUID.randomUUID().toString();
         String remote = "/data/local/tmp/" + (shortName
                 ? "tbq-" + nonce.replace("-", "").substring(0, 20)
@@ -135,11 +139,13 @@ public final class AndroidQualification {
             payload(source, mib);
             String expected = sha(source);
             try (Dadb adb = connect(false)) {
+                require(shell(adb, "getprop ro.product.model").equalsIgnoreCase(expectedModel));
+                beforeDaemon = daemonPid(adb);
                 // Refuse to overwrite any existing path, even though a UUID collision is unlikely.
                 require(shell(adb, "if [ -e " + remote + " ]; then echo EXISTS; else echo FREE; fi").equals("FREE"));
                 createdByTest = true;
                 String digest = LegacyAdb.pushVerified(adb, Duration.ofMinutes(10),
-                        source, remote, mode, System.currentTimeMillis());
+                        source, remote, mode, System.currentTimeMillis(), frameLimit);
                 require(expected.equalsIgnoreCase(digest));
                 File destination = returned;
                 LegacyAdb.runWithTimeout(adb, Duration.ofMinutes(10), c -> {
@@ -157,6 +163,16 @@ public final class AndroidQualification {
             Exception cleanup = null;
             try {
                 if (createdByTest) try (Dadb adb = connect(false)) {
+                    require(shell(adb, "getprop ro.product.model").equalsIgnoreCase(expectedModel));
+                    String afterDaemon = daemonPid(adb);
+                    if (beforeDaemon != null && afterDaemon != null && !beforeDaemon.equals(afterDaemon)) {
+                        daemonChanged = true;
+                        report.println("Diagnostic: adbd PID changed during transfer; further tests stopped.");
+                        report.flush();
+                        progress.accept("adbd restarted; stopping tests after cleanup.");
+                    } else if (beforeDaemon == null || afterDaemon == null) {
+                        report.println("Diagnostic: adbd process identity unavailable.");
+                    }
                     require(shell(adb, "rm -f " + remote + " && if [ -e " + remote
                             + " ]; then echo PRESENT; else echo CLEAN; fi").equals("CLEAN"));
                 }
@@ -175,11 +191,26 @@ public final class AndroidQualification {
                     else cleanup.addSuppressed(e);
                 }
             }
+            if (daemonChanged && primary == null && cleanup == null) {
+                cleanup = new IOException("adbd changed during transfer");
+            }
             if (cleanup != null) {
                 if (primary != null) primary.addSuppressed(cleanup);
                 else throw cleanup;
             }
         }
+    }
+
+    private static String daemonPid(Dadb adb) throws IOException {
+        // Old toolbox and modern toybox both report PID as the second column.
+        for (String line : shell(adb, "ps").split("\\r?\\n")) {
+            String[] fields = line.trim().split("\\s+");
+            if (fields.length < 2) continue;
+            String name = fields[fields.length - 1];
+            if (("adbd".equals(name) || name.endsWith("/adbd")) && fields[1].matches("[0-9]+"))
+                return fields[1];
+        }
+        return null;
     }
 
     private static void deleteLocal(File file) throws IOException {
@@ -254,15 +285,20 @@ public final class AndroidQualification {
                 }
             });
             boolean classic = link.get().contains("paced push");
+            report.println("Diagnostic: selected legacy frame limit " + frameLimit + " bytes including header.");
             boolean transferFailed = false;
             for (int size : sizes) {
+                if (transferFailed || daemonChanged) {
+                    row("Verified transfer (" + size + " MiB)", "SKIP", System.nanoTime(), "previous transfer failed");
+                    continue;
+                }
                 boolean passed = test("Verified push / independent pull / SHA-256 / cleanup (" + size + " MiB)",
-                        () -> transfer(size, classic ? 0644 : 0600, classic));
-                transferFailed |= !passed;
+                        () -> transfer(size, 0600, classic));
+                transferFailed = !passed;
             }
-            // Synthetic test data only. Keep the 11 qualification checks separate
-            // from these controlled diagnostic probes; never replace a failed result.
-            if (classic && transferFailed) diagnoseSync();
+            // Never run an automatic frame-size sweep against a daemon that
+            // may restart. A separate operator-selected run is required.
+            if (!daemonChanged) {
             boolean sleep = test("Sleep command preflight", () -> {
                 try (Dadb adb = connect(false)) {
                     require(shell(adb, "sleep 1 && echo SLEEP_OK").equals("SLEEP_OK"));
@@ -282,6 +318,9 @@ public final class AndroidQualification {
                     }
                 }
             });
+            } else {
+                report.println("SKIP: remaining shell/timeout/cancellation checks after observed adbd restart.");
+            }
         }
         report.println();
         if (info.get() != null) {
@@ -298,33 +337,11 @@ public final class AndroidQualification {
             }
         }
         String result = "Result: " + (failures == 0 && ready ? "PASS" : "FAIL")
-                + " (" + passes + " passed, " + failures + " failed; dependent tests omitted after preflight failure)";
+                + " (" + passes + " passed, " + failures + " failed; dependent tests may be skipped after preflight or transfer failure)";
         report.println(result);
         progress.accept(result);
         report.flush();
         return failures == 0 && ready ? 0 : 1;
-    }
-
-    private void diagnoseSync() {
-        report.println();
-        report.println("SYNC diagnostics (1 MiB synthetic data; separate from qualification totals):");
-        for (boolean shortName : new boolean[]{true, false}) {
-            for (int mode : new int[]{0600, 0644}) {
-                String label = (shortName ? "short" : "long") + " path / mode 0" + Integer.toOctalString(mode);
-                try {
-                    transfer(1, mode, shortName);
-                    report.println(label + ": PASS");
-                    Log.i("LegacyAdbTester", "SYNC diagnostic " + label + ": PASS");
-                } catch (Exception | AssertionError error) {
-                    report.println(label + ": FAIL (" + error.getClass().getSimpleName() + ")");
-                    Log.e("LegacyAdbTester", "SYNC diagnostic " + label, error);
-                }
-                report.flush();
-                if (Thread.currentThread().isInterrupted()) return;
-            }
-        }
-        report.println();
-        report.flush();
     }
 
     private void reconnect() throws Exception {
