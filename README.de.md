@@ -8,15 +8,33 @@
 
 Touchbud Legacy ADB ist ein herstellerunabhängiger, quelloffener Java-Kompatibilitätsadapter für autorisierte TCP-ADB-Verbindungen. Er unterstützt die Verwaltung älterer und moderner Android-Smartphones, Tablets, TV-Boxen und eingebetteter Geräte, ohne das Betriebssystem des Zielgeräts auszutauschen oder einen lokalen ADB-Server zu benötigen.
 
+## Die Geschichte hinter dem Projekt — ein zweites Leben für alte Technik
+
+Im Laufe der Jahre habe ich viele Displays, Smartphones, Tablets und Android-Terminals gesehen, die in Garagen und Lagerräumen verstaubten. Beim Einschalten war ich überrascht: Die Bildschirme, Touchscreens und sogar die Kameras funktionierten noch.
+
+Das Problem? Auf ihnen lief Android 4, 5 oder 6. Die Softwarewelt hatte sich weiterentwickelt. Auf vielen Geräten war Google Play nicht mehr nutzbar — aber braucht ein Bildschirm, der lediglich Plakate oder Videos zeigt, überhaupt einen App-Store?
+
+Warum etwas wegwerfen, das noch funktioniert?
+
+Aus dieser Frage entstand **Touchbud Legacy ADB**: eine Brücke zwischen den Geräten von gestern und der Software von heute. Wo die Hardware noch sinnvoll und sicher einsetzbar ist, möchten wir ihr ein zweites Leben geben.
+
+**Weniger Elektroschrott. Weniger unnötige Kosten. Mehr Möglichkeiten.**
+
+Die Sicherheitsgrenzen älterer Betriebssysteme bleiben bestehen; der Adapter liefert keine Betriebssystem-Sicherheitsupdates. Eine verantwortungsvolle Weiternutzung setzt vertrauenswürdige, angemessen eingeschränkte Netzwerke voraus.
+
+— Balázs Szaradics, Gründer von Touchbud
+
 ## Hardware-Ergebnisse (11. Dezember 2026)
 
 | Gerät | Ergebnis |
 | --- | --- |
-| RK3188, Android 4.4.4 / API 19 | 9/9 ausgewählte physische Tests, verifizierter 1-MiB-Transfer |
+| RK3188, Android 4.4.4 / API 19 | 9/9 ausgewählte physische Tests, verifizierte 1- und 10-MiB-Transfers in getrennten Testläufen |
 | Allwinner, Android 6.0.1 / API 23 | 11/11 physische Tests, korrigierter experimenteller Build |
 | Fire TV Stick 4K Plus, Android 13 | 11/11 physische Tests, früherer Build |
 
-Die Ergebnisse stammen von unterschiedlichen Builds und Geräten. Die 10-/50-MiB-Transfers auf KitKat, die vollständige autorisierte Prüfung der eigenständigen API-19-App sowie die moderne Hardware-Regression mit dem exakten neuen Build stehen noch aus. Es handelt sich nicht um eine stabile Veröffentlichung oder eine allgemeine Kompatibilitätsgarantie.
+Die Ergebnisse stammen von unterschiedlichen Builds und Geräten. Der 50-MiB-Test auf KitKat konnte wegen fehlender Netzwerk-Erreichbarkeit nicht starten; die vollständige autorisierte Prüfung der eigenständigen API-19-App sowie die moderne Hardware-Regression mit dem exakten neuen Build stehen noch aus. Es handelt sich nicht um eine stabile Veröffentlichung oder eine allgemeine Kompatibilitätsgarantie.
+
+Der experimentelle Build bestand 27/27 automatisierte Tests. Die vollständige 1-MiB-Prüfung dauerte zunächst 129,297 s und mit dem 4096-Byte-Profil 78,082 s (39,6 % kürzer, getrennte Messungen). Die 10-MiB-Prüfung bestand in 725,385 s inklusive SHA-256 und Bereinigung: PUSH 241,859 s, Verifikations-PULL 232,971 s, unabhängiger PULL 249,113 s. Der experimentelle Zweig zeigt nun Live-Fortschritt und Durchsatz an. Eingehende Paketgrößen bestimmt der ADB-Daemon.
 
 ## Was wird verbessert?
 
