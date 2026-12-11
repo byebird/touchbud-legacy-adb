@@ -35,6 +35,24 @@ The versioned original source was reviewed: its probe creates the connection thr
 
 Original project documentation records a successful transfer of a 3,525,177-byte APK to an RK3188 Android 4.4.4 device, a matching byte count, successful installation, and an updated helper reporting back automatically. These are historical documented results, not a new independent measurement or cryptographic read-back verification.
 
+## Source lineage comparison
+
+Compared the original agent version 0.3.74's `LegacyAdb.java` (Git blob `8ea95f74cdc63c5f81a554b340663c5c01ed6407`) against the public source at commit `ac96f52113d168f2ddbc4e0ddbab8ee154459da5` ([LegacyAdb.java](https://github.com/byebird/touchbud-legacy-adb/blob/ac96f52113d168f2ddbc4e0ddbab8ee154459da5/src/main/java/io/touchbud/legacyadb/LegacyAdb.java), blob `723a0026d95389a7ec48f18951d5ef818093b542`).
+
+Method: trim each line, omit blank lines and lines beginning with conventional Java comment markers, and calculate the longest common subsequence of exact remaining lines. This is a textual comparison, not semantic equivalence or a binary match. It finds **302 ordered exact line matches out of 368 original lines and 474 public lines** (82.1% of the original filtered lines). Shared boilerplate and braces count; the metric excludes the separately extracted protocol helper.
+
+| Component | Comparison |
+| --- | --- |
+| Handshake before banner parsing | Identical after the stated line normalization, including CNXN, optional AUTH signature/public-key exchange, and refusal handling |
+| Missing-feature parsing | Same algorithm, extracted into LegacyProtocol with minor syntax changes |
+| Classic shell | Identical service selection and `shell:` opening statements; output normalization extracted into a helper |
+| Negotiated payload | Same peer-provided value, with additional bounds validation in the public version |
+| Paced transfer | Shared write/ACK mechanism, refactored into PacedSender with explicit failure handling and small-payload selection |
+| Diagnostic | Identical protocol/payload/features format string |
+| Extra public functionality | Operation deadlines, cancellation, device information, SHA-256 verified uploads |
+
+**Conclusion:** the public code is demonstrably derived from the field-tested adapter, but the Git blobs are different and the implementations are not byte-for-byte identical. The successful production probe supports the common handshake and classic-shell design, not an independent hardware pass for the entire public artifact.
+
 ## Qualification of the extracted public snapshot
 
 The public implementation retains the core compatibility mechanisms but extends them, including small-payload pacing selection, explicit operation deadlines and cancellation, and SHA-256 read-back verification. The December probe and historical measurements must not be represented as execution of the extracted artifact.
