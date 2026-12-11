@@ -49,6 +49,8 @@ public final class HardwareQualification {
             failures++;
             // Do not publish exception messages, which can contain addresses or paths.
             row(name, "FAIL", start, e.getClass().getSimpleName());
+            // Detailed diagnostics stay on the local console, not in the shareable report.
+            e.printStackTrace(System.err);
             return false;
         }
     }
@@ -101,6 +103,7 @@ public final class HardwareQualification {
         Path source = Files.createTempFile("legacy-adb-source-", ".bin");
         Path returned = null;
         boolean createdByTest = false;
+        Throwable primary = null;
         String remote = "/data/local/tmp/legacy-adb-qualification-" + UUID.randomUUID() + ".bin";
         try {
             returned = Files.createTempFile("legacy-adb-returned-", ".bin");
@@ -121,16 +124,35 @@ public final class HardwareQualification {
                 require(Files.size(source) == Files.size(returned));
                 require(expected.equals(sha(returned)));
             }
+        } catch (Exception | AssertionError e) {
+            primary = e;
+            throw e;
         } finally {
-            // A new connection is required even if the transfer connection timed out.
+            // Attempt all cleanup steps without masking an earlier transfer failure.
+            Exception cleanup = null;
             try {
                 if (createdByTest) try (Dadb adb = connect(false)) {
                     require(shell(adb, "rm -f " + remote + " && if [ -e " + remote
                             + " ]; then echo PRESENT; else echo CLEAN; fi").equals("CLEAN"));
                 }
-            } finally {
-                Files.deleteIfExists(source);
-                if (returned != null) Files.deleteIfExists(returned);
+            } catch (Exception | AssertionError e) {
+                cleanup = new IOException("Remote test-file cleanup failed", e);
+            }
+            try { Files.deleteIfExists(source); }
+            catch (IOException e) {
+                if (cleanup == null) cleanup = e;
+                else cleanup.addSuppressed(e);
+            }
+            if (returned != null) {
+                try { Files.deleteIfExists(returned); }
+                catch (IOException e) {
+                    if (cleanup == null) cleanup = e;
+                    else cleanup.addSuppressed(e);
+                }
+            }
+            if (cleanup != null) {
+                if (primary != null) primary.addSuppressed(cleanup);
+                else throw cleanup;
             }
         }
     }
