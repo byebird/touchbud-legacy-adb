@@ -25,6 +25,7 @@ import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.regex.Pattern;
 
 import dadb.AdbConnection;
@@ -197,6 +198,16 @@ public final class LegacyAdb {
     public static String pushVerified(Dadb adb, Duration timeout, File source, String remotePath,
                                       int mode, long lastModifiedMs, int legacyFrameLimit,
                                       TransferObserver observer) throws IOException {
+        return pushVerified(adb, timeout, null, source, remotePath, mode, lastModifiedMs, legacyFrameLimit, observer);
+    }
+
+    /** Opt-in idle deadline for framed legacy SYNC, in addition to the absolute deadline.
+     * Only actual acknowledged/received file bytes or a new phase refresh the idle clock.
+     * Modern transports do not expose this progress; use the existing hard-deadline API.
+     */
+    public static String pushVerified(Dadb adb, Duration timeout, Duration idleTimeout, File source, String remotePath,
+                                      int mode, long lastModifiedMs, int legacyFrameLimit,
+                                      TransferObserver observer) throws IOException {
         LegacySync.frameLimit(4096, legacyFrameLimit);
         Objects.requireNonNull(observer, "observer");
         Objects.requireNonNull(source, "source");
@@ -205,21 +216,21 @@ public final class LegacyAdb {
         if (remotePath.trim().isEmpty() || !isPrintableAscii(remotePath)) {
             throw new IllegalArgumentException("verified transfer requires a non-blank printable ASCII path");
         }
-        return runWithTimeout(adb, timeout, connection -> {
+        return runTransfer(adb, timeout, idleTimeout, observer, (connection, progress) -> {
             ByteString sent;
-            observer.progress("PUSH", 0);
+            progress.progress("PUSH", 0);
             try (HashingSource hashing = HashingSource.sha256(Okio.source(source))) {
                 if (connection instanceof LegacyDadb client && client.pacedPush) {
-                    client.pushLegacy(hashing, remotePath, mode, lastModifiedMs, legacyFrameLimit, n -> observer.progress("PUSH", n));
+                    client.pushLegacy(hashing, remotePath, mode, lastModifiedMs, legacyFrameLimit, n -> progress.progress("PUSH", n));
                 } else {
                     connection.push(hashing, remotePath, mode, lastModifiedMs);
                 }
                 sent = hashing.hash();
             }
-            observer.progress("VERIFY_PULL", 0);
+            progress.progress("VERIFY_PULL", 0);
             try (HashingSink hashing = HashingSink.sha256(Okio.blackhole())) {
                 if (connection instanceof LegacyDadb client && client.pacedPush) {
-                    client.pullLegacy(hashing, remotePath, legacyFrameLimit, n -> observer.progress("VERIFY_PULL", n));
+                    client.pullLegacy(hashing, remotePath, legacyFrameLimit, n -> progress.progress("VERIFY_PULL", n));
                 } else {
                     connection.pull(hashing, remotePath);
                 }
@@ -236,22 +247,64 @@ public final class LegacyAdb {
      */
     public static void pullFile(Dadb adb, Duration timeout, File destination, String remotePath,
                                 int legacyFrameLimit, TransferObserver observer) throws IOException {
+        pullFile(adb, timeout, null, destination, remotePath, legacyFrameLimit, observer);
+    }
+
+    public static void pullFile(Dadb adb, Duration timeout, Duration idleTimeout, File destination, String remotePath,
+                                int legacyFrameLimit, TransferObserver observer) throws IOException {
         LegacySync.frameLimit(4096, legacyFrameLimit);
         Objects.requireNonNull(observer, "observer");
         Objects.requireNonNull(destination, "destination");
         if (remotePath == null || remotePath.trim().isEmpty() || !isPrintableAscii(remotePath))
             throw new IllegalArgumentException("pull requires a non-blank printable ASCII path");
-        runWithTimeout(adb, timeout, connection -> {
-            observer.progress("INDEPENDENT_PULL", 0);
+        runTransfer(adb, timeout, idleTimeout, observer, (connection, progress) -> {
+            progress.progress("INDEPENDENT_PULL", 0);
             try (Sink sink = Okio.sink(destination)) {
                 if (connection instanceof LegacyDadb client && client.pacedPush) {
                     client.pullLegacy(sink, remotePath, legacyFrameLimit,
-                            n -> observer.progress("INDEPENDENT_PULL", n));
+                            n -> progress.progress("INDEPENDENT_PULL", n));
                 } else {
                     connection.pull(sink, remotePath);
                 }
             }
             return null;
+        });
+    }
+
+    @FunctionalInterface private interface ObservedOperation<T> {
+        T run(Dadb adb, TransferObserver observer) throws IOException;
+    }
+
+    private static long positiveNanos(Duration duration) {
+        Objects.requireNonNull(duration, "duration");
+        if (duration.isZero() || duration.isNegative()) throw new IllegalArgumentException("deadline must be positive");
+        try { return duration.toNanos(); }
+        catch (ArithmeticException overflow) { return Long.MAX_VALUE; }
+    }
+
+    private static <T> T runTransfer(Dadb adb, Duration hard, Duration idle, TransferObserver observer,
+                                     ObservedOperation<T> operation) throws IOException {
+        if (idle == null) return runWithTimeout(adb, hard, c -> operation.run(c, observer));
+        long hardNanos = positiveNanos(hard), idleNanos = positiveNanos(idle);
+        if (idleNanos > hardNanos) throw new IllegalArgumentException("idle deadline exceeds absolute deadline");
+        if (!(adb instanceof LegacyDadb client) || !client.pacedPush)
+            throw new IllegalArgumentException("idle deadline requires framed legacy SYNC progress");
+        AtomicLong lastProgress = new AtomicLong(System.nanoTime());
+        return client.runWithTimeout(hardNanos, idleNanos, lastProgress, c -> {
+            // Callbacks are serialized on this operation thread.
+            TransferObserver tracked = new TransferObserver() {
+                private String phase;
+                private long bytes;
+                @Override public void progress(String next, long count) {
+                    if (!next.equals(phase) || count > bytes) {
+                        phase = next;
+                        bytes = count;
+                        lastProgress.set(System.nanoTime());
+                    }
+                    observer.progress(next, count);
+                }
+            };
+            return operation.run(c, tracked);
         });
     }
 
@@ -431,6 +484,11 @@ public final class LegacyAdb {
         }
 
         private <T> T runWithTimeout(long timeoutNanos, Operation<T> operation) throws IOException {
+            return runWithTimeout(timeoutNanos, 0, null, operation);
+        }
+
+        private <T> T runWithTimeout(long timeoutNanos, long idleNanos, AtomicLong lastProgress,
+                                     Operation<T> operation) throws IOException {
             if (Thread.currentThread().isInterrupted()) {
                 throw new InterruptedIOException("ADB operation interrupted before starting");
             }
@@ -443,9 +501,24 @@ public final class LegacyAdb {
                 Thread worker = new Thread(task, "legacy-adb-operation");
                 worker.setDaemon(true);
                 long started = System.nanoTime();
+                if (lastProgress != null) lastProgress.set(started);
                 worker.start();
                 try {
-                    return task.get(timeoutNanos - (System.nanoTime() - started), TimeUnit.NANOSECONDS);
+                    while (true) {
+                        long now = System.nanoTime();
+                        long hardLeft = timeoutNanos - (now - started);
+                        long idleLeft = lastProgress == null ? Long.MAX_VALUE : idleNanos - (now - lastProgress.get());
+                        long remaining = Math.min(hardLeft, idleLeft);
+                        if (remaining <= 0) {
+                            if (task.isDone()) return task.get();
+                            throw new TimeoutException(hardLeft <= 0 ? "absolute deadline" : "no transfer progress");
+                        }
+                        try { return task.get(remaining, TimeUnit.NANOSECONDS); }
+                        catch (TimeoutException expired) {
+                            // Acknowledgements may have moved the idle deadline during this wait.
+                            // Recompute both deadlines; the absolute deadline never moves.
+                        }
+                    }
                 } catch (TimeoutException cause) {
                     closeQuietly(socket);
                     task.cancel(true);
