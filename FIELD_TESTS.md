@@ -348,3 +348,22 @@ Operator console output, desktop runner at [19d42294901d7529994c6064122d2f08328f
 The 4096-byte profile applied to outgoing frames during verified push and streamed verification, with independent pull retaining the 1024-byte default. The total check was 39.6% shorter than the previous 129297 ms run (1.66x ratio). These are separate end-to-end runs over a variable-latency VPN, not controlled throughput benchmarks. No larger transfers were selected.
 
 Follow-up candidate adds phase timings and acknowledged/received byte counts, and uses the selected outgoing frame limit for independent pull as well. Incoming SYNC DATA record sizes remain controlled by the daemon; changing the outgoing RECV frame limit does not itself enlarge incoming packets or guarantee faster downloads. The 1024-byte default and existing deadlines remain unchanged. The follow-up requires CI and a new physical run; the full 10/50 MiB profile is still unqualified.
+
+
+### KitKat 10 MiB qualification with phase instrumentation — 9/9 PASS (2026-12-11)
+
+Desktop runner source `3e7deccff01b948d1bf25e68b35f5c9c3ade2767`, UTC report start 19:40:34.911680200. Rockchip RK3188, Android 4.4.4/API 19, armeabi-v7a, classic protocol 0x01000000, negotiated payload 4096, no announced features. Maven: 27 tests, zero failures/errors/skips. Selected outgoing legacy frame limit 4096 for all phases. Incoming DATA sizes remain daemon-controlled.
+
+| Check | Result | Duration |
+| --- | --- | ---: |
+| Handshake, authorization and identity | PASS | 961 ms |
+| Classic shell | PASS | 378 ms |
+| 10 MiB verified native push, independent pull, SHA-256 and cleanup | PASS | 725385 ms |
+| Sleep preflight | PASS | 1295 ms |
+| Operation timeout closes transport | PASS | 548 ms |
+| Reconnect after timeout | PASS | 380 ms |
+| Cancellation preserves interrupt flag | PASS | 407 ms |
+| Reconnect after cancellation | PASS | 288 ms |
+| 20 sequential shell commands | PASS | 3378 ms |
+
+Phase console timings: PUSH 241859 ms; VERIFY_PULL 232971 ms; INDEPENDENT_PULL 249113 ms. The independent SHA-256 matched; cleanup is included in the passing transfer check. Remote command observation returned a 120-second kill message at 38.5% PUSH, but a subsequent read of the completed local report and phase log confirmed that the Java process continued and finished successfully. Do not equate the remote command wrapper timeout with a Java transfer failure. Overall transfer check duration includes three data passes and cleanup; the verified push/readback pair stayed within its 10-minute deadline. 50 MiB remains untested on this KitKat host-target path. No firmware or trust configuration changes were made.
