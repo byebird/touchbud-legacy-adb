@@ -232,3 +232,5 @@ Please retain the applicable copyright and attribution notices when redistributi
 ## License
 
 Apache License 2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
+
+[Experimental unstable-network resilience roadmap and API status](https://github.com/byebird/touchbud-legacy-adb/blob/experiment/android6-framed-sync/docs/UNSTABLE_NETWORKS.md) — progress-aware deadlines, bounded reconnect, link measurement and qualified profile selection; resumable staging is a planned capability, not implemented.
