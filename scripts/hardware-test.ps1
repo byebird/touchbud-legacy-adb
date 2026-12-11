@@ -9,6 +9,7 @@ param(
     [switch]$GenerateKey,
     [switch]$AllowKeyOffer,
     [switch]$Clone,
+    [switch]$InstallPrerequisites,
     [string]$Workspace = (Join-Path $env:LOCALAPPDATA 'TouchbudLegacyAdb\source'),
     [ValidateRange(1,50)][int[]]$SizesMiB = @(1,10,50),
     [ValidateRange(1,1000)][int]$Iterations = 100
@@ -21,8 +22,34 @@ function Require-Tool([string]$Name, [string]$Hint) {
     if (-not $cmd) { throw "$Name is missing. $Hint" }
     return $cmd.Source
 }
+# Installation is opt-in. WinGet validates package manifests and installer hashes.
+if ($InstallPrerequisites) {
+    $winget = Require-Tool 'winget' 'Install or update Microsoft App Installer first.'
+    $packages = @(
+        @{ Command = 'git'; Id = 'Git.Git' },
+        @{ Command = 'javac'; Id = 'Microsoft.OpenJDK.17' },
+        @{ Command = 'mvn'; Id = 'Apache.Maven' }
+    )
+    foreach ($package in $packages) {
+        if (-not (Get-Command $package.Command -ErrorAction SilentlyContinue)) {
+            Write-Host "Installing missing prerequisite: $($package.Id)"
+            & $winget install --id $package.Id --exact --source winget
+            if ($LASTEXITCODE -ne 0) {
+                throw "WinGet could not install $($package.Id). Install the tool from its official site and retry."
+            }
+            $env:Path = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' +
+                        [Environment]::GetEnvironmentVariable('Path', 'User') + ';' + $env:Path
+            if (-not $env:JAVA_HOME) {
+                $home = [Environment]::GetEnvironmentVariable('JAVA_HOME', 'User')
+                if (-not $home) { $home = [Environment]::GetEnvironmentVariable('JAVA_HOME', 'Machine') }
+                if ($home) { $env:JAVA_HOME = $home }
+            }
+        }
+    }
+}
 $git = Require-Tool 'git' 'Install Git for Windows and reopen PowerShell.'
 $java = Require-Tool 'java' 'Install a JDK 17+ and set JAVA_HOME / PATH.'
+$javac = Require-Tool 'javac' 'A JDK (not just a runtime) is required.'
 $mvn = Require-Tool 'mvn' 'Install Apache Maven 3.9+ and add its bin directory to PATH.'
 if ($SizesMiB.Count -gt 10) { throw 'At most ten file sizes may be tested in one run.' }
 
