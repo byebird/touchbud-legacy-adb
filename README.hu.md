@@ -8,15 +8,33 @@
 
 A Touchbud Legacy ADB egy nyílt forráskódú, gyártófüggetlen Java-kompatibilitási adapter engedélyezett TCP ADB-kapcsolatokhoz. Régi és modern Android-telefonok, tabletek, TV-boxok és beágyazott eszközök kezelését támogatja, a célkészülék operációs rendszerének cseréje és helyi ADB-szerver nélkül.
 
+## A projekt története — adjunk új életet a régi technológiának
+
+Az évek során rengeteg kijelzőt, telefont, tabletet és androidos totemet láttam garázsokban és raktárakban porosodni. Amikor bekapcsoltam őket, meglepett, hogy még mindig működött a kijelző, az érintőképernyő, sőt a kamera is.
+
+A problémájuk? Android 4, 5 vagy 6 futott rajtuk. A szoftverek világa továbblépett. Sok készüléken már a Google Play sem volt használható — de vajon szüksége van rá egy kijelzőnek, amely csak plakátokat és videókat játszik le?
+
+Miért dobjunk ki valamit, ami még működik?
+
+Ebből a gondolatból született a **Touchbud Legacy ADB**: híd a tegnap eszközei és a ma szoftverei között. Adjunk új életet azoknak a készülékeknek, amelyek még biztonságosan és hasznosan üzemeltethetők.
+
+**Kevesebb elektronikai hulladék. Kevesebb felesleges költség. Több lehetőség.**
+
+A régi operációs rendszerek biztonsági korlátai megmaradnak; az adapter nem biztosít rendszerfrissítést. Az eszközöket megbízható, megfelelően korlátozott hálózaton használjuk újra.
+
+— Balázs Szaradics, a Touchbud alapítója
+
 ## Hardveres eredmények (2026. december 11.)
 
 | Eszköz | Eredmény |
 | --- | --- |
-| RK3188, Android 4.4.4 / API 19 | 9/9 kiválasztott fizikai teszt, 1 MiB ellenőrzött átvitel |
+| RK3188, Android 4.4.4 / API 19 | 9/9 kiválasztott fizikai teszt, 1 és 10 MiB ellenőrzött átvitel külön tesztekben |
 | Allwinner, Android 6.0.1 / API 23 | 11/11 fizikai teszt, kísérleti javított build |
 | Fire TV Stick 4K Plus, Android 13 | 11/11 fizikai teszt, korábbi build |
 
-A tesztek eltérő verziókon és eszközökön futottak. A 10/50 MiB-os KitKat-átvitel, az API 19-en futó önálló alkalmazás teljes hitelesített tesztje és a pontos új build modern hardveres regressziója még hátravan. A jelenlegi kísérleti eredmények nem jelentenek stabil kiadást vagy általános kompatibilitási garanciát.
+A tesztek eltérő verziókon és eszközökön futottak. Az 50 MiB-os KitKat-teszt hálózati elérési hiba miatt nem indult el; az API 19-en futó önálló alkalmazás teljes hitelesített tesztje és a pontos új build modern hardveres regressziója még hátravan. A jelenlegi kísérleti eredmények nem jelentenek stabil kiadást vagy általános kompatibilitási garanciát.
+
+A kísérleti verzió 27/27 automatikus teszten átment. Az 1 MiB-os teljes ellenőrzés 129,297 mp-ről 78,082 mp-re rövidült (39,6%, két külön mérés). A 10 MiB-os teszt 725,385 mp alatt teljesült, a SHA-256 és takarítás is sikerült. A PUSH 241,859 mp, az ellenőrző visszaolvasás 232,971 mp, a független PULL 249,113 mp volt. A kísérleti ág élő százalékot és sebességet is jelez. A beérkező csomagméretet az ADB-démon határozza meg.
 
 ## Mit old meg?
 
