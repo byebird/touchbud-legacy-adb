@@ -41,7 +41,22 @@ public final class AndroidQualification {
     }
 
     private Dadb connect(boolean offer) throws IOException {
-        return LegacyAdb.create(host, port, key, offer ? 60000 : 15000, offer, null);
+        try {
+            return LegacyAdb.create(host, port, key, offer ? 60000 : 15000, offer, null);
+        } catch (java.net.SocketTimeoutException first) {
+            // Retry a transient transport timeout once, never an authorization prompt
+            // or rejection. The first socket is already closed by the adapter.
+            if (offer || Thread.currentThread().isInterrupted()) throw first;
+            Log.w("LegacyAdbTester", "Connection timeout; one fresh connection attempt", first);
+            report.println("Diagnostic: transient connection timeout; one retry (no key offer).");
+            report.flush();
+            try {
+                return LegacyAdb.create(host, port, key, 15000, false, null);
+            } catch (IOException second) {
+                second.addSuppressed(first);
+                throw second;
+            }
+        }
     }
 
     @FunctionalInterface interface Check { void run() throws Exception; }
@@ -106,12 +121,15 @@ public final class AndroidQualification {
         }
     }
 
-    private void transfer(int mib) throws Exception {
+    private void transfer(int mib, int mode, boolean shortName) throws Exception {
         File source = File.createTempFile("legacy-adb-source-", ".bin", cache);
         File returned = null;
         boolean createdByTest = false;
         Throwable primary = null;
-        String remote = "/data/local/tmp/legacy-adb-qualification-" + UUID.randomUUID() + ".bin";
+        String nonce = UUID.randomUUID().toString();
+        String remote = "/data/local/tmp/" + (shortName
+                ? "tbq-" + nonce.replace("-", "").substring(0, 20)
+                : "legacy-adb-qualification-" + nonce) + ".bin";
         try {
             returned = File.createTempFile("legacy-adb-returned-", ".bin", cache);
             payload(source, mib);
@@ -121,7 +139,7 @@ public final class AndroidQualification {
                 require(shell(adb, "if [ -e " + remote + " ]; then echo EXISTS; else echo FREE; fi").equals("FREE"));
                 createdByTest = true;
                 String digest = LegacyAdb.pushVerified(adb, Duration.ofMinutes(10),
-                        source, remote, 0600, System.currentTimeMillis());
+                        source, remote, mode, System.currentTimeMillis());
                 require(expected.equalsIgnoreCase(digest));
                 File destination = returned;
                 LegacyAdb.runWithTimeout(adb, Duration.ofMinutes(10), c -> {
@@ -235,8 +253,16 @@ public final class AndroidQualification {
                     require(shell(adb, "echo LEGACY_ADB_OK").equals("LEGACY_ADB_OK"));
                 }
             });
-            for (int size : sizes) test("Verified push / independent pull / SHA-256 / cleanup (" + size + " MiB)",
-                    () -> transfer(size));
+            boolean classic = link.get().contains("paced push");
+            boolean transferFailed = false;
+            for (int size : sizes) {
+                boolean passed = test("Verified push / independent pull / SHA-256 / cleanup (" + size + " MiB)",
+                        () -> transfer(size, classic ? 0644 : 0600, classic));
+                transferFailed |= !passed;
+            }
+            // Synthetic test data only. Keep the 11 qualification checks separate
+            // from these controlled diagnostic probes; never replace a failed result.
+            if (classic && transferFailed) diagnoseSync();
             boolean sleep = test("Sleep command preflight", () -> {
                 try (Dadb adb = connect(false)) {
                     require(shell(adb, "sleep 1 && echo SLEEP_OK").equals("SLEEP_OK"));
@@ -277,6 +303,28 @@ public final class AndroidQualification {
         progress.accept(result);
         report.flush();
         return failures == 0 && ready ? 0 : 1;
+    }
+
+    private void diagnoseSync() {
+        report.println();
+        report.println("SYNC diagnostics (1 MiB synthetic data; separate from qualification totals):");
+        for (boolean shortName : new boolean[]{true, false}) {
+            for (int mode : new int[]{0600, 0644}) {
+                String label = (shortName ? "short" : "long") + " path / mode 0" + Integer.toOctalString(mode);
+                try {
+                    transfer(1, mode, shortName);
+                    report.println(label + ": PASS");
+                    Log.i("LegacyAdbTester", "SYNC diagnostic " + label + ": PASS");
+                } catch (Exception | AssertionError error) {
+                    report.println(label + ": FAIL (" + error.getClass().getSimpleName() + ")");
+                    Log.e("LegacyAdbTester", "SYNC diagnostic " + label, error);
+                }
+                report.flush();
+                if (Thread.currentThread().isInterrupted()) return;
+            }
+        }
+        report.println();
+        report.flush();
     }
 
     private void reconnect() throws Exception {
