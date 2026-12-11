@@ -133,7 +133,7 @@ class LegacyAdbHandshakeTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"match", "mismatch", "file"})
+    @ValueSource(strings = {"match", "mismatch", "file", "progress"})
     @Timeout(12)
     void verifiesUploadedBytesThroughLegacySync(String variant, @TempDir Path temp) throws Exception {
         boolean matches = !variant.equals("mismatch");
@@ -174,6 +174,7 @@ class LegacyAdbHandshakeTest {
                         assertEquals(dataFrames < 3 ? 1016 : 64, arg);
                         fileBytes.write(frame, arg);
                         dataFrames++;
+                        if (variant.equals("progress")) Thread.sleep(250);
                     } else {
                         assertEquals("DONE", type);
                         assertEquals(0L, frame.size());
@@ -221,6 +222,10 @@ class LegacyAdbHandshakeTest {
                     // Check before disconnecting so transport shutdown cannot hide a leak.
                     Files.delete(file);
                     Files.delete(returned);
+                } else if (variant.equals("progress")) {
+                    String expected = okio.ByteString.of(sent).sha256().hex();
+                    assertEquals(expected, LegacyAdb.pushVerified(adb, timeout, Duration.ofMillis(800),
+                            file.toFile(), path, 0644, 0, 1024, (phase, count) -> {}));
                 } else if (matches) {
                     String expected = okio.ByteString.of(sent).sha256().hex();
                     assertEquals(expected, LegacyAdb.pushVerified(adb, timeout, file.toFile(), path, 0644, 0));
@@ -260,6 +265,40 @@ class LegacyAdbHandshakeTest {
                 peer.get(3, TimeUnit.SECONDS);
             }
         }
+    }
+
+    @Test
+    @Timeout(12)
+    void idleDeadlineClosesStalledSync(@TempDir Path temp) throws Exception {
+        Path file = Files.write(temp.resolve("fixture.bin"), new byte[2048]);
+        try (ServerSocket server = new ServerSocket(0, 1, InetAddress.getLoopbackAddress())) {
+            FutureTask<Void> peer = runPeer(server, socket -> {
+                Message open = acceptService(socket, "sync:\\0", "device::\\0");
+                send(socket.getOutputStream(), OKAY, 1, open.arg0, new byte[0]);
+                assertEquals(WRTE, read(socket.getInputStream()).command);
+                assertEquals(-1, socket.getInputStream().read());
+            });
+            try (Dadb adb = LegacyAdb.create(server.getInetAddress().getHostAddress(), server.getLocalPort(), null)) {
+                SocketTimeoutException error = assertThrows(SocketTimeoutException.class,
+                        () -> LegacyAdb.pushVerified(adb, Duration.ofSeconds(4), Duration.ofMillis(500),
+                                file.toFile(), "/data/local/tmp/fixture.bin", 0600, 0, 1024, (phase, count) -> {}));
+                assertEquals("no transfer progress", error.getCause().getMessage());
+                assertThrows(IOException.class, () -> LegacyAdb.runWithTimeout(
+                        adb, Duration.ofSeconds(1), connection -> fail("closed connection reused")));
+                peer.get(3, TimeUnit.SECONDS);
+            }
+        }
+    }
+
+    @Test
+    void profileSelectionNeverExceedsQualifiedMaximum() {
+        var slow = new LinkResilience.LinkSample(80, 120, 300, 3);
+        var fast = new LinkResilience.LinkSample(1, 5, 12, 3);
+        assertEquals(4096, LinkResilience.recommendFrame(slow, 4096));
+        assertEquals(1024, LinkResilience.recommendFrame(slow, 1024));
+        assertEquals(512, LinkResilience.recommendFrame(slow, 512));
+        assertEquals(1024, LinkResilience.recommendFrame(fast, 4096));
+        assertThrows(IllegalArgumentException.class, () -> LinkResilience.recommendFrame(slow, 8192));
     }
 
     @Test
