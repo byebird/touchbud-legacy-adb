@@ -137,10 +137,10 @@ public final class LegacyAdb {
             ShellResult result = shellResult(connection, "getprop");
             if (result.exitCode().orElse(0) != 0) throw new IOException("Android getprop failed");
             Map<String, String> properties = new HashMap<>();
-            result.output().lines().forEach(line -> {
+            for (String line : result.output().split("\\r\\n|\\n|\\r")) {
                 var match = GETPROP_LINE.matcher(line);
                 if (match.matches()) properties.put(match.group(1), match.group(2).trim());
-            });
+            }
             String manufacturer = properties.getOrDefault("ro.product.manufacturer", "");
             String model = properties.getOrDefault("ro.product.model", "");
             String release = properties.getOrDefault("ro.build.version.release", "");
@@ -152,7 +152,7 @@ public final class LegacyAdb {
             } catch (NumberFormatException ignored) {
                 // Recovery and older firmware may omit the SDK number.
             }
-            if (manufacturer.isEmpty() && model.isEmpty() && release.isEmpty() && abi.isEmpty() && sdk.isEmpty()) {
+            if (manufacturer.isEmpty() && model.isEmpty() && release.isEmpty() && abi.isEmpty() && !sdk.isPresent()) {
                 throw new IOException("The device did not report standard Android properties");
             }
             return new DeviceInfo(manufacturer, model, release, sdk, abi);
@@ -169,7 +169,7 @@ public final class LegacyAdb {
         Objects.requireNonNull(source, "source");
         Objects.requireNonNull(remotePath, "remotePath");
         // dadb 1.2.7 writes path lengths as character counts before sending UTF-8 bytes.
-        if (remotePath.isBlank() || !remotePath.chars().allMatch(c -> c >= 32 && c <= 126)) {
+        if (remotePath.trim().isEmpty() || !remotePath.chars().allMatch(c -> c >= 32 && c <= 126)) {
             throw new IllegalArgumentException("verified transfer requires a non-blank printable ASCII path");
         }
         return runWithTimeout(adb, timeout, connection -> {
@@ -206,7 +206,10 @@ public final class LegacyAdb {
         if (!(adb instanceof LegacyDadb client)) {
             throw new IllegalArgumentException("connection must come from LegacyAdb.create");
         }
-        return client.runWithTimeout(TimeUnit.NANOSECONDS.convert(timeout), operation);
+        long nanos;
+        try { nanos = timeout.toNanos(); }
+        catch (ArithmeticException overflow) { nanos = Long.MAX_VALUE; }
+        return client.runWithTimeout(nanos, operation);
     }
 
     /** The remote ADB daemon did not accept the caller's authentication key. */
