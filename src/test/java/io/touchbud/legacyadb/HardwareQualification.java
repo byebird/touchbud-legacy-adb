@@ -1,0 +1,294 @@
+// SPDX-License-Identifier: Apache-2.0
+package io.touchbud.legacyadb;
+
+import dadb.AdbKeyPair;
+import dadb.Dadb;
+import java.io.*;
+import java.nio.file.*;
+import java.security.*;
+import java.time.*;
+import java.util.*;
+import java.util.concurrent.*;
+import java.util.concurrent.atomic.*;
+
+/** Explicitly invoked hardware runner. Never runs as part of ordinary Maven tests. */
+public final class HardwareQualification {
+    private static final Duration SHELL_TIMEOUT = Duration.ofSeconds(15);
+    private final String host;
+    private final int port;
+    private final AdbKeyPair key;
+    private final boolean allowOffer;
+    private final String expectedModel;
+    private final PrintWriter report;
+    private int failures;
+    private int passes;
+
+    private HardwareQualification(String host, int port, AdbKeyPair key, boolean allowOffer,
+                                  String expectedModel, PrintWriter report) {
+        this.host = host;
+        this.port = port;
+        this.key = key;
+        this.allowOffer = allowOffer;
+        this.expectedModel = expectedModel;
+        this.report = report;
+    }
+
+    private Dadb connect(boolean offer) throws IOException {
+        return LegacyAdb.create(host, port, key, offer ? 60000 : 15000, offer, null);
+    }
+
+    @FunctionalInterface interface Check { void run() throws Exception; }
+    private boolean test(String name, Check check) {
+        long start = System.nanoTime();
+        try {
+            check.run();
+            passes++;
+            row(name, "PASS", start, "");
+            return true;
+        } catch (Exception | AssertionError e) {
+            failures++;
+            // Do not publish exception messages, which can contain addresses or paths.
+            row(name, "FAIL", start, e.getClass().getSimpleName());
+            return false;
+        }
+    }
+
+    private void row(String name, String status, long start, String detail) {
+        String line = "| " + name + " | " + status + " | "
+                + TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start) + " ms | " + detail + " |";
+        report.println(line);
+        report.flush();
+        System.out.println(line);
+    }
+
+    private static void require(boolean value) {
+        if (!value) throw new AssertionError("Unexpected result");
+    }
+
+    private static String safe(String value) {
+        // Keep only standard hardware metadata characters, excluding markup and line breaks.
+        return value.replaceAll("[^A-Za-z0-9 ._+()-]", "?").substring(0, Math.min(120, value.length()));
+    }
+
+    private static String shell(Dadb adb, String command) throws IOException {
+        var result = LegacyAdb.runWithTimeout(adb, SHELL_TIMEOUT, c -> LegacyAdb.shellResult(c, command));
+        require(result.exitCode().orElse(0) == 0);
+        return result.output().trim();
+    }
+
+    private static String sha(Path file) throws Exception {
+        MessageDigest digest = MessageDigest.getInstance("SHA-256");
+        try (InputStream in = Files.newInputStream(file)) {
+            byte[] b = new byte[65536];
+            for (int n; (n = in.read(b)) != -1;) digest.update(b, 0, n);
+        }
+        return HexFormat.of().formatHex(digest.digest());
+    }
+
+    private static void payload(Path file, int mib) throws IOException {
+        Random random = new Random(0x4c414442L + mib);
+        byte[] buffer = new byte[65536];
+        try (OutputStream out = Files.newOutputStream(file)) {
+            for (int i = 0; i < mib * 16; i++) {
+                random.nextBytes(buffer);
+                out.write(buffer);
+            }
+        }
+    }
+
+    private void transfer(int mib) throws Exception {
+        Path source = Files.createTempFile("legacy-adb-source-", ".bin");
+        Path returned = null;
+        String remote = "/data/local/tmp/legacy-adb-qualification-" + UUID.randomUUID() + ".bin";
+        try {
+            returned = Files.createTempFile("legacy-adb-returned-", ".bin");
+            payload(source, mib);
+            String expected = sha(source);
+            try (Dadb adb = connect(false)) {
+                // Refuse to overwrite any existing path, even though a UUID collision is unlikely.
+                require(shell(adb, "if [ -e " + remote + " ]; then echo EXISTS; else echo FREE; fi").equals("FREE"));
+                String digest = LegacyAdb.pushVerified(adb, Duration.ofMinutes(10),
+                        source.toFile(), remote, 0600, System.currentTimeMillis());
+                require(expected.equalsIgnoreCase(digest));
+                File destination = returned.toFile();
+                LegacyAdb.runWithTimeout(adb, Duration.ofMinutes(10), c -> {
+                    c.pull(destination, remote);
+                    return null;
+                });
+                require(Files.size(source) == Files.size(returned));
+                require(expected.equals(sha(returned)));
+            }
+        } finally {
+            // A new connection is required even if the transfer connection timed out.
+            try {
+                try (Dadb adb = connect(false)) {
+                    require(shell(adb, "rm -f " + remote + " && if [ -e " + remote
+                            + " ]; then echo PRESENT; else echo CLEAN; fi").equals("CLEAN"));
+                }
+            } finally {
+                Files.deleteIfExists(source);
+                if (returned != null) Files.deleteIfExists(returned);
+            }
+        }
+    }
+
+    private void deadline() throws Exception {
+        try (Dadb adb = connect(false)) {
+            try {
+                LegacyAdb.runWithTimeout(adb, Duration.ofMillis(300),
+                        c -> LegacyAdb.shellResult(c, "sleep 5; echo TOO_LATE"));
+                throw new AssertionError("Expected timeout");
+            } catch (java.net.SocketTimeoutException expected) {
+                // Verify the timed-out connection is closed, not reused.
+                try {
+                    LegacyAdb.runWithTimeout(adb, SHELL_TIMEOUT, c -> LegacyAdb.shellResult(c, "echo CLOSED"));
+                    throw new AssertionError("Timed-out connection remained usable");
+                } catch (IOException closed) { }
+            }
+        }
+    }
+
+    private void cancellation() throws Exception {
+        try (Dadb adb = connect(false)) {
+            CountDownLatch entered = new CountDownLatch(1);
+            AtomicReference<Throwable> outcome = new AtomicReference<>();
+            AtomicBoolean interrupted = new AtomicBoolean();
+            Thread waiter = new Thread(() -> {
+                try {
+                    LegacyAdb.runWithTimeout(adb, Duration.ofSeconds(15), c -> {
+                        entered.countDown();
+                        return LegacyAdb.shellResult(c, "sleep 5; echo TOO_LATE");
+                    });
+                    outcome.set(new AssertionError("Operation was not cancelled"));
+                } catch (Throwable e) {
+                    outcome.set(e);
+                    interrupted.set(Thread.currentThread().isInterrupted());
+                }
+            }, "hardware-cancel-check");
+            waiter.setDaemon(true);
+            waiter.start();
+            try {
+                require(entered.await(3, TimeUnit.SECONDS));
+                Thread.sleep(150);
+            } finally {
+                waiter.interrupt();
+                waiter.join(5000);
+            }
+            require(!waiter.isAlive());
+            require(outcome.get() instanceof InterruptedIOException && interrupted.get());
+        }
+    }
+
+    private int run(int[] sizes, int iterations) {
+        report.println("| Test | Status | Duration | Detail |");
+        report.println("| --- | --- | --- | --- |");
+        AtomicReference<LegacyAdb.DeviceInfo> info = new AtomicReference<>();
+        AtomicReference<String> link = new AtomicReference<>();
+        boolean ready = test("Handshake, authorized connection, device identity", () -> {
+            try (Dadb adb = connect(allowOffer)) {
+                var details = LegacyAdb.deviceInfo(adb, SHELL_TIMEOUT);
+                require(!details.model().isBlank() && !details.release().isBlank());
+                require(details.model().equalsIgnoreCase(expectedModel));
+                info.set(details);
+                link.set(adb.toString());
+            }
+        });
+        if (ready) {
+            test("Classic or v2 shell output", () -> {
+                try (Dadb adb = connect(false)) {
+                    require(shell(adb, "echo LEGACY_ADB_OK").equals("LEGACY_ADB_OK"));
+                }
+            });
+            for (int size : sizes) test("Verified push / independent pull / SHA-256 / cleanup (" + size + " MiB)",
+                    () -> transfer(size));
+            boolean sleep = test("Sleep command preflight", () -> {
+                try (Dadb adb = connect(false)) {
+                    require(shell(adb, "sleep 1 && echo SLEEP_OK").equals("SLEEP_OK"));
+                }
+            });
+            if (sleep) {
+                test("Operation timeout closes transport", this::deadline);
+                test("Reconnect after timeout", () -> reconnect());
+                test("Cancellation preserves interrupt flag", this::cancellation);
+                test("Reconnect after cancellation", () -> reconnect());
+            }
+            test("Sequential shell stress (" + iterations + " commands)", () -> {
+                try (Dadb adb = connect(false)) {
+                    for (int i = 0; i < iterations; i++) {
+                        String marker = "LEGACY_ADB_" + i;
+                        require(shell(adb, "echo " + marker).equals(marker));
+                    }
+                }
+            });
+        }
+        report.println();
+        if (info.get() != null) {
+            var d = info.get();
+            report.println("Manufacturer: " + safe(d.manufacturer()));
+            report.println("Model: " + safe(d.model()));
+            report.println("Android: " + safe(d.release()));
+            report.println("SDK: " + (d.sdk().isPresent() ? d.sdk().getAsInt() : "not reported"));
+            report.println("ABI: " + safe(d.abi()));
+            // The library diagnostic is limited to protocol, payload and feature names.
+            String diagnostic = link.get();
+            if (diagnostic.startsWith("link: protocol ")) {
+                report.println("Link: " + safe(diagnostic));
+            }
+        }
+        report.println("Result: " + (failures == 0 && ready ? "PASS" : "FAIL")
+                + " (" + passes + " passed, " + failures + " failed; dependent tests omitted after preflight failure)");
+        report.flush();
+        return failures == 0 && ready ? 0 : 1;
+    }
+
+    private void reconnect() throws IOException {
+        try (Dadb adb = connect(false)) {
+            require(shell(adb, "echo RECONNECTED").equals("RECONNECTED"));
+        }
+    }
+
+    public static void main(String[] args) throws Exception {
+        // All input is explicit. No network scan, root, installation or device configuration changes.
+        if (args.length != 10) throw new IllegalArgumentException(
+                "host port keyDirectory expectedModel allowOffer generateKey sizesMiB iterations commit reportPath");
+        String host = args[0];
+        int port = Integer.parseInt(args[1]);
+        if (port < 1 || port > 65535) throw new IllegalArgumentException("Invalid port");
+        Path keyDir = Path.of(args[2]);
+        Path priv = keyDir.resolve("adbkey"), pub = keyDir.resolve("adbkey.pub");
+        boolean offer = Boolean.parseBoolean(args[4]);
+        boolean generate = Boolean.parseBoolean(args[5]);
+        int[] sizes = Arrays.stream(args[6].split(",")).mapToInt(Integer::parseInt).toArray();
+        int iterations = Integer.parseInt(args[7]);
+        if (sizes.length == 0 || sizes.length > 10 || Arrays.stream(sizes).anyMatch(n -> n < 1 || n > 50)
+                || iterations < 1 || iterations > 1000 || !args[8].matches("[0-9a-f]{40,64}"))
+            throw new IllegalArgumentException("Invalid qualification configuration");
+        Path reportPath = Path.of(args[9]);
+        Files.createDirectories(reportPath.toAbsolutePath().getParent());
+        int status = 1;
+        try (PrintWriter report = new PrintWriter(Files.newBufferedWriter(reportPath,
+                StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE))) {
+            report.println("# Legacy ADB hardware qualification");
+            report.println();
+            report.println("UTC: " + Instant.now());
+            report.println("Source commit: " + args[8]);
+            report.println("Transport: direct TCP using LegacyAdb (not adb CLI)");
+            report.println();
+            try {
+                if (!Files.exists(priv) && !Files.exists(pub) && generate) {
+                    Files.createDirectories(keyDir);
+                    AdbKeyPair.Companion.generate(priv.toFile(), pub.toFile());
+                }
+                if (!Files.isRegularFile(priv) || !Files.isRegularFile(pub))
+                    throw new IOException("An authorized dadb key pair is required");
+                AdbKeyPair key = AdbKeyPair.Companion.read(priv.toFile(), pub.toFile());
+                status = new HardwareQualification(host, port, key, offer, args[3], report).run(sizes, iterations);
+            } catch (Exception e) {
+                report.println("Result: FAIL (setup: " + e.getClass().getSimpleName() + ")");
+                System.err.println("Setup failed: " + e.getClass().getSimpleName()
+                        + ". Check key format, toolchain and authorized device connection.");
+            }
+        }
+        System.exit(status);
+    }
+}
