@@ -2,7 +2,7 @@
 
 [English](README.md) · [Deutsch](README.de.md) · [Magyar](README.hu.md)
 
-![Hardware-Testergebnisse auf Englisch](docs/kitkat-hardware-en.svg)
+![Hardware-Testergebnisse auf Deutsch](docs/kitkat-hardware-de.svg)
 
 **Wir bringen der heutigen Technologie bei, mit der Technologie von gestern zu sprechen.**
 
