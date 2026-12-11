@@ -244,7 +244,7 @@ public final class HardwareQualification {
         return failures == 0 && ready ? 0 : 1;
     }
 
-    private void reconnect() throws IOException {
+    private void reconnect() throws Exception {
         try (Dadb adb = connect(false)) {
             require(shell(adb, "echo RECONNECTED").equals("RECONNECTED"));
         }
