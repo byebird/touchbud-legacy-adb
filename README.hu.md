@@ -24,6 +24,16 @@ A régi operációs rendszerek biztonsági korlátai megmaradnak; az adapter nem
 
 — Balázs Szaradics, a Touchbud alapítója
 
+## Mivel foglalkozunk a Touchbudnál?
+
+A [Touchbud](https://touchbud.com) moduláris digitális kijelzőrendszereket és interaktív információs megoldásokat fejleszt. A távolról frissíthető plakátoktól és videóktól a digitális étlapokon, termékkatalógusokon és útbaigazító rendszereken át az érintőképernyős információs pontokig. Munkánk része az eszközök távoli kezelése, karbantartása és a tartalmak megbízható továbbítása is.
+
+A mindennapi munkánk során különböző gyártók eltérő korú kijelzőivel találkozunk. A Legacy ADB az eközben felmerült műszaki problémákból született. Célunk, hogy a még biztonságosan használható, megfelelő hardver hosszabb ideig maradhasson szolgálatban, és ne az eszközcsere legyen az első megoldás.
+
+A nyílt forráskódú könyvtár önálló, gyártófüggetlen hozzájárulás. Nem igényel Touchbud-előfizetést vagy fiókot; a kísérleti javítások még nem a RemoteDroid éles funkciói.
+
+A projekt háttere: [touchbud.com](https://touchbud.com).
+
 ## Hardveres eredmények (2026. december 11.)
 
 | Eszköz | Eredmény |
