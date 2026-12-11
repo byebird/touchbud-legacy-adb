@@ -265,3 +265,35 @@ specific host/target and profile. Other frame profiles, API 19 authorization
 and transfers, and physical modern regression on the exact new candidate
 remain open. Preserve the prior release and production agent until those
 gates are reviewed.
+
+
+### Physical API 23 qualification PASS — 4096-byte profile
+
+On 2026-12-11 the operator supplied screenshots of a further full run on
+the same physical Allwinner Android 6.0.1 / API 23 ARM64 loopback board,
+using the checksum-corrected tester and the 4096-byte complete SYNC
+frame profile (4088-byte maximum DATA payload).
+
+| Check | Result | Duration |
+| --- | --- | ---: |
+| Handshake and identity | PASS | 132 ms |
+| Classic shell | PASS | 52 ms |
+| 1 MiB verified native push, independent pull, SHA-256, cleanup | PASS | 1819 ms |
+| 10 MiB verified native push, independent pull, SHA-256, cleanup | PASS | 9433 ms |
+| 50 MiB verified native push, independent pull, SHA-256, cleanup | PASS | 44854 ms |
+| Sleep preflight | PASS | 1071 ms |
+| Operation timeout closes transport | PASS | 305 ms |
+| Reconnect after timeout | PASS | 41 ms |
+| Cancellation preserves interrupt flag | PASS | 160 ms |
+| Reconnect after cancellation | PASS | 33 ms |
+| 100 sequential shell commands | PASS | 5665 ms |
+| Final result | **11/11 PASS** | |
+
+Compared with the earlier 1024-byte 1/10 MiB run, the measured 1 MiB
+and 10 MiB check durations fell by about 23% and 38%, respectively.
+These are individual end-to-end measurements, including integrity checks
+and cleanup, not isolated wire throughput or repeated benchmarks.
+The 4096-byte profile is a preferred candidate for this tested firmware;
+1024 remains the conservative default pending broader regression.
+The 512/2048 profiles, authorized KitKat run and exact-candidate modern
+hardware regression remain open. No production agent was changed.
