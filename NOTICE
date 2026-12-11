@@ -1,6 +1,12 @@
 Touchbud Legacy ADB
 Copyright 2026 Touchbud contributors
 
+Project founder and maintainer: Balázs Szaradics MSc. (byebird)
+Project: Touchbud / Feedex Ltd. (FEEDEX Kft.)
+Website: https://touchbud.com
+Source: https://github.com/byebird/touchbud-legacy-adb
+Licensed under the Apache License, Version 2.0.
+
 This adapter interoperates with dadb, a Kotlin/Java ADB library
 Copyright (c) 2021 mobile.dev inc.
 Licensed under the Apache License, Version 2.0.
