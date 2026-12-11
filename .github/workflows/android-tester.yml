@@ -1,0 +1,43 @@
+name: Android tester APK
+on:
+  push:
+    paths:
+      - 'android-tester/**'
+      - 'src/main/**'
+      - '.github/workflows/android-tester.yml'
+      - 'LICENSE'
+      - 'NOTICE'
+  pull_request:
+    paths:
+      - 'android-tester/**'
+      - 'src/main/**'
+      - '.github/workflows/android-tester.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+      - name: Build API 23 compatible debug APK
+        run: gradle -p android-tester --no-daemon assembleDebug lintDebug
+      - name: Prepare APK and checksum
+        run: |
+          mkdir -p dist
+          cp android-tester/app/build/outputs/apk/debug/app-debug.apk dist/LegacyAdbTester-debug.apk
+          cd dist
+          sha256sum LegacyAdbTester-debug.apk > SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: legacy-adb-android-tester
+          path: dist/
+          if-no-files-found: error
+          retention-days: 30
