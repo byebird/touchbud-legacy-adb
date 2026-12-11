@@ -89,7 +89,7 @@ Target properties independently queried: Android 4.4.4, API 19, rk3188, armeabi-
 | --- | --- | --- |
 | Authorized handshake and classic shell | PASS | Repeated successful shell commands |
 | Sequential output within one shell | PASS | All 100 numbered lines received |
-| Multi-payload shell output | PASS | All 200 numbered lines with 36-character suffix received (8,892 bytes with LF line endings) |
+| Multi-payload shell output | PASS | All 200 numbered lines with 36-character suffix received (9,092 expected bytes with LF line endings) |
 | Native paced ADB PUSH | PASS, size only | Published helper APK, 3,525,228 bytes on target; no installation |
 | Native PUSH destination MD5 | Recorded | 53f5def881877ceef58224275c063406; source checksum unavailable, so end-to-end equality unverified |
 | New authorized connection after PUSH | PASS | RECONNECT_OK, correct model and continuing uptime |
