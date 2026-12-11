@@ -6,6 +6,7 @@ import java.util.logging.Logger;
 import java.io.File;
 import java.io.IOException;
 import java.io.InterruptedIOException;
+import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.net.InetSocketAddress;
@@ -29,6 +30,7 @@ import java.util.regex.Pattern;
 import dadb.AdbConnection;
 import dadb.AdbKeyPair;
 import dadb.AdbMessage;
+import dadb.AdbMessageQueue;
 import dadb.AdbReader;
 import dadb.AdbShellResponse;
 import dadb.AdbShellStream;
@@ -73,11 +75,12 @@ public final class LegacyAdb {
     private static final Bridges BRIDGES = Bridges.resolve();
 
     private static final class Bridges {
-        final Method adbWriter, localId, remoteId, nextMessage;
+        final Method adbWriter, localId, remoteId;
+        final Field messageQueue;
 
-        private Bridges(Method adbWriter, Method localId, Method remoteId, Method nextMessage) {
+        private Bridges(Method adbWriter, Method localId, Method remoteId, Field messageQueue) {
             this.adbWriter = adbWriter; this.localId = localId;
-            this.remoteId = remoteId;   this.nextMessage = nextMessage;
+            this.remoteId = remoteId;   this.messageQueue = messageQueue;
         }
 
         static Bridges resolve() {
@@ -85,11 +88,17 @@ public final class LegacyAdb {
                 return new Bridges(one("access$getAdbWriter$p", AdbStreamImpl.class),
                                    one("access$getLocalId$p", AdbStreamImpl.class),
                                    one("access$getRemoteId$p", AdbStreamImpl.class),
-                                   one("access$nextMessage", AdbStreamImpl.class, int.class));
+                                   queueField());
             } catch (Throwable t) {
                 LOG.warning("dadb legacy-pacing ABI unavailable; legacy pushes will fail safely: " + t);
                 return null;
             }
+        }
+
+        private static Field queueField() throws NoSuchFieldException {
+            Field field = AdbStreamImpl.class.getDeclaredField("messageQueue");
+            field.setAccessible(true);
+            return field;
         }
 
         private static Method one(String name, Class<?>... args) throws NoSuchMethodException {
@@ -542,6 +551,17 @@ public final class LegacyAdb {
         }
     }
 
+    // Only read after a peer CLSE has been observed. Never wait for diagnostic
+    // data on an otherwise open stream; the operation deadline still applies.
+    static String readQueuedSyncFailure(BufferedSource source) throws IOException {
+        if (!source.request(8)) return null;
+        String id = source.readUtf8(4);
+        int length = source.readIntLe();
+        if (!"FAIL".equals(id)) return null;
+        if (length < 0 || length > 4096) throw new IOException("Invalid SYNC FAIL length");
+        return source.readUtf8(length);
+    }
+
     private static final class PacedStream implements AdbStream {
 
         private final AdbStreamImpl inner;
@@ -553,27 +573,35 @@ public final class LegacyAdb {
 
             final AdbWriter writer;
             final int localId, remoteId;
+            final AdbMessageQueue queue;
             try {
                 writer = (AdbWriter) BRIDGES.adbWriter.invoke(null, inner);
                 localId = (Integer) BRIDGES.localId.invoke(null, inner);
                 remoteId = (Integer) BRIDGES.remoteId.invoke(null, inner);
+                queue = (AdbMessageQueue) BRIDGES.messageQueue.get(inner);
             } catch (ReflectiveOperationException e) {
                 throw new IOException("cannot reach dadb's stream writer", e);
             }
-            final Method nextMessage = BRIDGES.nextMessage;
 
             final LegacyProtocol.PacedSender sender = new LegacyProtocol.PacedSender(
                     maxPayloadSize, (packet, length) -> {
                 writer.writeWrite(localId, remoteId, packet, 0, length);
                 try {
-                    // A missing acknowledgement means the stream closed or failed.
-                    return nextMessage.invoke(null, inner, Constants.CMD_OKAY) != null;
-                } catch (InvocationTargetException e) {
-                    Throwable cause = e.getCause();
-                    if (cause instanceof IOException) throw (IOException) cause;
-                    throw new IOException("the device never acknowledged a packet", cause);
-                } catch (IllegalAccessException e) {
-                    throw new IOException("cannot wait for the device", e);
+                    // Unlike dadb's nextMessage bridge, take() does not discard the
+                    // stream queues when CLSE arrives. A previously queued WRTE
+                    // may contain the daemon's SYNC FAIL packet.
+                    return awaitOkay(queue, localId) != null;
+                } catch (AdbStreamClosed closed) {
+                    try {
+                        String reason = readQueuedSyncFailure(inner.getSource());
+                        if (reason != null) {
+                            throw new IOException("Remote SYNC FAIL: " + reason, closed);
+                        }
+                    } catch (IOException diagnostic) {
+                        if (diagnostic.getCause() == closed) throw diagnostic;
+                        closed.addSuppressed(diagnostic);
+                    }
+                    throw closed;
                 }
             });
             this.sink = Okio.buffer(new Sink() {
@@ -602,6 +630,10 @@ public final class LegacyAdb {
                     sender.flush();
                 }
             });
+        }
+
+        private static AdbMessage awaitOkay(AdbMessageQueue queue, int localId) throws IOException {
+            return queue.take(localId, Constants.CMD_OKAY);
         }
 
         @Override public BufferedSource getSource() { return inner.getSource(); }
