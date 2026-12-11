@@ -1,5 +1,7 @@
 # Legacy ADB for Java
 
+**[🧸 Explain it like I'm five — The little robot translator / A kis robottolmács](docs/ELI5.md)**
+
 A vendor-independent Java compatibility adapter for authorized ADB-over-TCP connections. It is intended for phones, tablets, TV boxes and embedded Android devices that expose compatible ADB services. Java applications can use it without running a local ADB server or replacing the device operating system.
 
 **Status:** 0.1.0 development snapshot. The implementation is derived from a field-tested adapter in a maintained device-management application. The extracted public snapshot passed all 11 opt-in physical hardware checks on an Amazon Fire TV Stick 4K Plus (Android 13), including verified 1, 10 and 50 MiB transfers, deadlines, cancellation and reconnection. It is not yet a qualified legacy-device release. GitHub Actions has verified the Maven build on Java 17, including the dadb ABI and loopback tests, and all ten dependency-free protocol regression checks. Independent legacy-device hardware qualification remains a release gate.
