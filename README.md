@@ -1,8 +1,12 @@
 # Legacy ADB for Java
 
+**[🧸 Explain it like I'm five — The little robot translator](https://github.com/byebird/touchbud-legacy-adb/blob/main/docs/ELI5.md)**
+
 A vendor-independent Java compatibility adapter for authorized ADB-over-TCP connections. It is intended for phones, tablets, TV boxes and embedded Android devices that expose compatible ADB services. Java applications can use it without running a local ADB server or replacing the device operating system.
 
 **Status:** 0.1.0 development snapshot. The implementation is derived from a field-tested adapter in a maintained device-management application. The extracted public snapshot passed all 11 opt-in physical hardware checks on an Amazon Fire TV Stick 4K Plus (Android 13), including verified 1, 10 and 50 MiB transfers, deadlines, cancellation and reconnection. This experimental branch additionally passed all 11 physical checks on an Allwinner Android 6.0.1 / API 23 loopback target using checksum-corrected framed SYNC with a 1024-byte maximum frame. The previous published preview is unchanged; this branch is not a stable release. GitHub Actions has verified the Maven build on Java 17, including the dadb ABI and loopback tests, and all ten dependency-free protocol regression checks. Additional legacy devices, other frame profiles, and modern regression on the exact new candidate remain release gates.
+
+**Experimental hardware milestone (11 December 2026):** the updated desktop Java adapter passed [9/9 selected physical checks against Android 4.4.4 / RK3188](https://github.com/byebird/touchbud-legacy-adb/blob/experiment/android6-framed-sync/FIELD_TESTS.md#physical-android-444-target-qualification--2026-12-11), including verified 1 MiB native transfer, timeout, cancellation and reconnection. Android 6.0.1 loopback passed 11/11 on the checksum-corrected experimental tester; Android 13 passed 11/11 on an earlier public build. The larger KitKat transfers, standalone API 19 host authorization, and modern regression on the exact candidate remain open. No stable release or preview APK was replaced.
 
 ## Quick start and hardware evidence
 
@@ -20,6 +24,7 @@ These are debug-signed qualification previews, not production management agents.
 
 | Client / target | Evidence | Status |
 | --- | --- | --- |
+| Windows / Java 17 → RK3188 Android 4.4.4 (experimental branch) | Verified 1 MiB transfer, timeout, cancellation, recovery, 20 sequential shell commands | **9/9 selected checks PASS** |
 | Windows 11 / Java 17 → Fire TV Stick 4K Plus, Android 13 | Public Java adapter, 11/11 checks: verified 1/10/50 MiB transfers, shell, timeout, cancellation, reconnection | PASS |
 | Android 9 management agent → RK3188, Android 4.4.4 | Original embedded adapter, classic shell, 4 KiB payload, 3,525,228-byte native paced PUSH, new connection after transfer | PASS for measured operations; PUSH source checksum unavailable |
 | Android 4.4.4 RK3188 → local ADB daemon | Public experimental APK installed, started on Dalvik, generated a qualification report and reached RSA authorization | Partial: key not authorized; remaining tests not run |
