@@ -8,9 +8,25 @@
 
 A vendor-independent Java compatibility adapter for authorized ADB-over-TCP connections. It is intended for phones, tablets, TV boxes and embedded Android devices that expose compatible ADB services. Java applications can use it without running a local ADB server or replacing the device operating system.
 
+## The story behind the project — giving old technology a second life
+
+Over the years, I have seen displays, smartphones, tablets and Android-powered kiosks gathering dust in garages and storage rooms. Whenever I switched them on, I was surprised by how well they still worked: the screens, touchscreens and even the cameras were still functional.
+
+Their problem? They were running Android 4, 5 or 6. The software world had moved on. On many devices Google Play was no longer usable — but did a screen that simply displayed posters or played videos really need it?
+
+Why throw away something that still works?
+
+That question inspired **Touchbud Legacy ADB**: a bridge between yesterday's devices and today's software. Where the hardware remains suitable and can be operated safely, we want to give it another useful life instead of replacing it.
+
+**Less electronic waste. Less unnecessary spending. More possibilities.**
+
+Older operating systems still have security limitations; this adapter does not provide OS security updates. Reuse responsibly on trusted, appropriately restricted networks.
+
+— Balázs Szaradics, founder of Touchbud
+
 **Status:** 0.1.0 development snapshot. The implementation is derived from a field-tested adapter in a maintained device-management application. The extracted public snapshot passed all 11 opt-in physical hardware checks on an Amazon Fire TV Stick 4K Plus (Android 13), including verified 1, 10 and 50 MiB transfers, deadlines, cancellation and reconnection. It is not yet a qualified legacy-device release. GitHub Actions has verified the Maven build on Java 17, including the dadb ABI and loopback tests, and all ten dependency-free protocol regression checks. Independent legacy-device hardware qualification remains a release gate.
 
-**Experimental hardware milestone (11 December 2026):** the updated desktop Java adapter passed [9/9 selected physical checks against Android 4.4.4 / RK3188](https://github.com/byebird/touchbud-legacy-adb/blob/experiment/android6-framed-sync/FIELD_TESTS.md#physical-android-444-target-qualification--2026-12-11), including verified 1 MiB native transfer, timeout, cancellation and reconnection. Android 6.0.1 loopback passed 11/11 on the checksum-corrected experimental tester; Android 13 passed 11/11 on an earlier public build. The larger KitKat transfers, standalone API 19 host authorization, and modern regression on the exact candidate remain open. No stable release or preview APK was replaced.
+**Experimental hardware milestone (11 December 2026):** the updated desktop Java adapter passed [9/9 selected physical checks against Android 4.4.4 / RK3188](https://github.com/byebird/touchbud-legacy-adb/blob/experiment/android6-framed-sync/FIELD_TESTS.md#physical-android-444-target-qualification--2026-12-11), including verified 1 and 10 MiB native transfers in separate runs, timeout, cancellation and reconnection. The 10 MiB check completed in 725.385 s with a 4096-byte outgoing profile; all 27 automated tests passed on that experimental source. Android 6.0.1 loopback passed 11/11 on the checksum-corrected experimental tester; Android 13 passed 11/11 on an earlier public build. The 50 MiB KitKat run was blocked before transfer by network reachability; standalone API 19 host authorization and modern regression on the exact candidate remain open. No stable release or preview APK was replaced.
 
 ## Quick start and hardware evidence
 
@@ -28,13 +44,25 @@ These are debug-signed qualification previews, not production management agents.
 
 | Client / target | Evidence | Status |
 | --- | --- | --- |
-| Windows / Java 17 → RK3188 Android 4.4.4 (experimental branch) | Verified 1 MiB transfer, timeout, cancellation, recovery, 20 sequential shell commands | **9/9 selected checks PASS** |
+| Windows / Java 17 → RK3188 Android 4.4.4 (experimental branch) | Verified 1 and 10 MiB transfers (separate 9/9 runs), timeout, cancellation, recovery, 20 sequential shell commands | **9/9 selected checks PASS** |
 | Windows 11 / Java 17 → Fire TV Stick 4K Plus, Android 13 | Public Java adapter, 11/11 checks: verified 1/10/50 MiB transfers, shell, timeout, cancellation, reconnection | PASS |
 | Android 9 management agent → RK3188, Android 4.4.4 | Original embedded adapter, classic shell, 4 KiB payload, 3,525,228-byte native paced PUSH, new connection after transfer | PASS for measured operations; PUSH source checksum unavailable |
 | Android 4.4.4 RK3188 → local ADB daemon | Public experimental APK installed, started on Dalvik, generated a qualification report and reached RSA authorization | Partial: key not authorized; remaining tests not run |
-| Android 6 client runtime | API 23 build available | Physical qualification pending |
+| Allwinner Android 6.0.1 / API 23 host and loopback target | Experimental checksum-corrected tester: 1/10/50 MiB, 100 sequential shell commands | **11/11 PASS**; published preview APK predates fix |
 
 The original embedded adapter and extracted public Java library share implementation lineage but are not identical binaries. Local disk copy tests and HTTP delivery are not native ADB sync qualification. See [FIELD_TESTS.md](FIELD_TESTS.md) for precise evidence and limitations.
+
+### Latest experimental transfer measurements
+
+| Target / profile | Verified transfer check | Duration |
+| --- | --- | ---: |
+| Android 4.4.4 / 1024 bytes | 1 MiB | 129.297 s |
+| Android 4.4.4 / 4096 bytes | 1 MiB | 78.082 s |
+| Android 4.4.4 / 4096 bytes | 10 MiB | 725.385 s |
+
+The 1 MiB check was 39.6% shorter in the second run, not a controlled benchmark. Each check includes PUSH, streamed SHA-256 verification, independent PULL and cleanup. The 10 MiB run recorded 241.859 s PUSH, 232.971 s verification and 249.113 s independent PULL. Live byte counts, percentage and throughput now work on the experimental branch. The selected frame limit controls outgoing frames; incoming DATA sizes are daemon-controlled.
+
+The main branch and published preview binaries do not yet include all experimental changes. See the [complete experimental field notes](https://github.com/byebird/touchbud-legacy-adb/blob/experiment/android6-framed-sync/FIELD_TESTS.md).
 
 ## What it fixes
 
@@ -187,7 +215,7 @@ The local `target/hardware-report-*.md` records the source commit, hardware meta
 
 ## Android hardware tester (API 23+)
 
-The [Android tester](android-tester/README.md) compiles the same public adapter source files into a separate APK, with an explicit target, opt-in ADB key offer, fixed qualification checks and local report export. It can test an authorized local daemon via loopback or another private-LAN device. Download the [versioned preview and checksums](https://github.com/byebird/touchbud-legacy-adb/releases/tag/android-tester-v0.1.0-preview), or build through the [Android tester APK workflow](https://github.com/byebird/touchbud-legacy-adb/actions/workflows/android-tester.yml). For API 19 use the separate [experimental KitKat branch](https://github.com/byebird/touchbud-legacy-adb/tree/experiment/android-kitkat-api19). Android 6 runtime qualification remains pending until an actual device run completes.
+The [Android tester](android-tester/README.md) compiles the same public adapter source files into a separate APK, with an explicit target, opt-in ADB key offer, fixed qualification checks and local report export. It can test an authorized local daemon via loopback or another private-LAN device. Download the [versioned preview and checksums](https://github.com/byebird/touchbud-legacy-adb/releases/tag/android-tester-v0.1.0-preview), or build through the [Android tester APK workflow](https://github.com/byebird/touchbud-legacy-adb/actions/workflows/android-tester.yml). For API 19 use the separate [experimental KitKat branch](https://github.com/byebird/touchbud-legacy-adb/tree/experiment/android-kitkat-api19). The corrected experimental API 23 tester passed 11/11 physical loopback checks; the published preview APK predates those fixes.
 
 ## Upstream
 
