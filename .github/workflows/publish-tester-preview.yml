@@ -1,0 +1,56 @@
+name: Publish Android tester preview 0.1.0
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/publish-tester-preview.yml']
+  workflow_dispatch:
+permissions:
+  actions: read
+  contents: write
+concurrency:
+  group: publish-android-tester-preview-v010
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Fetch and verify the two existing CI builds
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p modern kitkat dist
+          gh run download 48799453967 --name legacy-adb-android-tester --dir modern
+          gh run download 48800646444 --name legacy-adb-kitkat-tester --dir kitkat
+          (cd modern && sha256sum -c SHA256SUMS.txt)
+          (cd kitkat && sha256sum -c SHA256SUMS.txt)
+          cp modern/LegacyAdbTester-debug.apk kitkat/LegacyAdbTester-KitKat-debug.apk dist/
+          (cd dist && sha256sum *.apk > SHA256SUMS.txt && cat SHA256SUMS.txt)
+      - name: Publish immutable preview release
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag=android-tester-v0.1.0-preview
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "Release already exists; not overwriting it."
+            exit 0
+          fi
+          cat > notes.md <<'NOTES'
+          Experimental hardware qualification applications by Touchbud / Feedex Ltd. (Balázs Szaradics MSc.).
+
+          * LegacyAdbTester-debug.apk: minimum Android 6.0 (API 23), source c61fcfb691258eee86f281d783282d33fa3244aa, CI run 48799453967.
+          * LegacyAdbTester-KitKat-debug.apk: minimum Android 4.4 (API 19), source a2c593033ec57eb029e6b849543a290fa9bcdbb9, CI run 48800646444.
+          * Both are debug-signed test builds, not production releases. Android 6 and 4.4 physical runtime qualification is pending. Authorize the test endpoint normally and use only on authorized test devices.
+          * SHA256SUMS.txt lists checksums of the exact published APKs.
+          * Apache-2.0; source and notices are in this repository. https://touchbud.com
+
+          The assets are the original CI artifacts, not rebuilt or modified.
+          NOTES
+          gh release create "$tag" dist/LegacyAdbTester-debug.apk dist/LegacyAdbTester-KitKat-debug.apk dist/SHA256SUMS.txt \
+            --target c61fcfb691258eee86f281d783282d33fa3244aa \
+            --title "Legacy ADB Android Tester 0.1.0 (experimental preview)" \
+            --prerelease --notes-file notes.md
+          gh release view "$tag" --json url,assets,isPrerelease
