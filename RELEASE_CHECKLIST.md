@@ -11,18 +11,20 @@ Status as of 2026-12-11. The repository and Android debug tester previews are pu
 - [x] Physical API 19 installation, Dalvik startup, UI and authorization preflight; authorization not completed.
 - [x] Project attribution and Apache 2.0 LICENSE/NOTICE present.
 
+- [x] Experimental checksum-corrected framed SYNC candidate on physical Android 6.0.1 / API 23 Allwinner loopback: 11/11 checks, 1024-byte frame limit, native 1/10/50 MiB verified transfers and independent SHA-256 readback. Intermittent handshake retries remain observable.
+
 ## Remaining qualification and release gates
 
 - [ ] Confirm rights to release the extracted code and preserve all applicable upstream and third-party notices.
 - [ ] Audit the exact public snapshot and full history for secrets, customer identifiers and private application content; run dependency and secret scans and resolve findings.
 - [ ] Verify independent public adapter handshake and shell against an authorized physical legacy target, including normal authorization and refusal handling.
-- [ ] Complete physical API 19 and API 23 Android host qualification; add a separate authorization preflight and clearer pending/denied/timeout feedback.
-- [ ] Native legacy push and independent read-back SHA-256 at 1/10/50 MiB; source checksum unavailable for the embedded adapter's recorded 3,525,228-byte push. Local disk copy and HTTP transfer results do not satisfy this gate.
-- [ ] Test distinct sequential requests, forced transfer disconnect, timeout, cancellation and reconnection on legacy hardware; confirm cleanup.
+- [ ] Complete authorized physical API 19 host qualification; carry the framed SYNC and checksum correction into the separate KitKat build and verify API 19 compatibility. API 23 loopback is qualified for the specific candidate above. Add clearer authorization preflight feedback.
+- [ ] Expand native legacy 1/10/50 MiB SHA-256 qualification beyond the successful API 23 loopback run: authorized API 19 target and additional vendors. Source checksum unavailable for the earlier embedded 3,525,228-byte push.
+- [ ] Test additional frame profiles (4096 next; 512/2048 as needed), forced transfer disconnect and cleanup, and repeat connection stability measurements. The API 23 run passed 100 sequential shell commands, deadline/cancellation and reconnect checks; those are not 100 independent TCP connections.
 - [ ] Repeat modern-target regression against the exact release candidate and record model, firmware, transport and results across additional vendors.
 - [ ] Verify release-candidate provenance, licenses and dependency inventory; confirm private vulnerability reporting is enabled before a stable release.
 - [ ] Optional: namespace ownership and signed source/documentation publication to Maven Central after verification.
 
 ## Upstream contribution
 
-Before proposing patches to dadb, reproduce each issue against its current upstream branch. If fixed already, document the result and do not duplicate the patch. Otherwise submit separate minimal fixes for banner parsing, classic shell behavior, and acknowledged writes, with tests. Include no customer information or private application code unrelated to the issue.
+Before proposing patches to dadb, reproduce each issue against its current upstream branch. If fixed already, document the result and do not duplicate the patch. Otherwise submit separate minimal fixes for banner parsing, classic shell behavior, acknowledged writes, and partial-array checksum handling, with tests. Include no customer information or private application code unrelated to the issue.
