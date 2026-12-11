@@ -32,7 +32,7 @@ See [resilient transfer design](docs/UNSTABLE_NETWORKS.md).
 - [ ] Verify progress-aware idle and fixed hard deadlines on physical legacy hardware.
 - [ ] Validate bounded reconnect with trusted keys, expected identity and no write replay.
 - [ ] Validate authenticated link measurements and qualified frame recommendations.
-- [ ] Implement capability-gated resumable staged chunks, manifest verification, atomic publication and retention; test interruption and recovery before deployment.
+- [ ] Qualify the implemented resumable coordinator and JVM reference endpoint (manifest, verified chunks, atomic publication, explicit cleanup); implement authenticated Android/RemoteDroid endpoint, capability negotiation, session quotas, durable commit state, automatic retention/expiry and physical interruption tests before deployment.
 - [ ] Integrate qualified behavior into RemoteDroid; expose phase/progress and distinct offline, stalled and verified states.
 
 ## Upstream contribution
