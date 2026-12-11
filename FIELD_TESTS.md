@@ -139,3 +139,34 @@ The public implementation retains the core compatibility mechanisms but extends 
 | Legacy and modern target regression matrix | Modern target PASS; embedded legacy target checks recorded; independent legacy qualification pending |
 
 See [RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md) for remaining gates. Public reports omit customer identifiers, network addresses, device IDs, credentials and private repository links.
+
+
+## Physical Android 6.0.1 / API 23 host and loopback target (2026-12-11)
+
+Operator-provided output from the Android preview built at
+`c61fcfb691258eee86f281d783282d33fa3244aa`. ARM64 Allwinner test board,
+legacy protocol 0x01000000, negotiated payload 4096 bytes, no advertised
+features, paced push. An initial run timed out during the first CNXN read.
+A subsequent directly started run completed 7 of 11 checks successfully.
+
+- PASS: handshake and identity, sleep preflight, timeout, reconnect after
+  timeout, cancellation, reconnect after cancellation, 100 sequential shell
+  commands (10,463 ms; not 100 independent TCP connections).
+- FAIL: classic shell check timed out during a fresh connection handshake,
+  not during interpretation of the command output.
+- FAIL: 1, 10 and 50 MiB verified transfers, all during native SYNC push after
+  exactly 93 acknowledged protocol bytes; independent pull and SHA-256
+  comparison did not execute. No test payload remained visible in the
+  subsequent temporary-directory listing. Local file copy tests are
+  separately successful and are not native ADB transfers.
+
+The 93 bytes are consistent with the SEND header and full destination
+specification; they do not represent 93 bytes of file content. The cause
+of the peer close remains unverified. The experimental Android 6 branch
+uses short unique names and mode 0644 for synthetic classic-target test
+files, compares both name lengths and 0600/0644 on transfer failure,
+retries a transient connection timeout once without a new key offer, and
+attempts to retain a queued SYNC FAIL reason before stream cleanup.
+Regression tests cover the pinned queue ABI, bounded FAIL decoding and
+the 93-byte early-close case. CI and a new physical run are required before
+claiming a fix; no device authorization settings are changed.
