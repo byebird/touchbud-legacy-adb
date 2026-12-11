@@ -2,7 +2,7 @@
 
 A vendor-independent Java compatibility adapter for authorized ADB-over-TCP connections. It is intended for phones, tablets, TV boxes and embedded Android devices that expose compatible ADB services. Java applications can use it without running a local ADB server or replacing the device operating system.
 
-**Status:** 0.1.0 development snapshot. The implementation is derived from a field-tested adapter in a maintained device-management application. The extracted public snapshot passed all 11 opt-in physical hardware checks on an Amazon Fire TV Stick 4K Plus (Android 13), including verified 1, 10 and 50 MiB transfers, deadlines, cancellation and reconnection. It is not yet a qualified legacy-device release. GitHub Actions has verified the Maven build on Java 17, including the dadb ABI and loopback tests, and all ten dependency-free protocol regression checks. Independent legacy-device hardware qualification remains a release gate.
+**Status:** 0.1.0 development snapshot. The implementation is derived from a field-tested adapter in a maintained device-management application. The extracted public snapshot passed all 11 opt-in physical hardware checks on an Amazon Fire TV Stick 4K Plus (Android 13), including verified 1, 10 and 50 MiB transfers, deadlines, cancellation and reconnection. This experimental branch additionally passed all 11 physical checks on an Allwinner Android 6.0.1 / API 23 loopback target using checksum-corrected framed SYNC with a 1024-byte maximum frame. The previous published preview is unchanged; this branch is not a stable release. GitHub Actions has verified the Maven build on Java 17, including the dadb ABI and loopback tests, and all ten dependency-free protocol regression checks. Additional legacy devices, other frame profiles, and modern regression on the exact new candidate remain release gates.
 
 ## Quick start and hardware evidence
 
@@ -23,7 +23,7 @@ These are debug-signed qualification previews, not production management agents.
 | Windows 11 / Java 17 → Fire TV Stick 4K Plus, Android 13 | Public Java adapter, 11/11 checks: verified 1/10/50 MiB transfers, shell, timeout, cancellation, reconnection | PASS |
 | Android 9 management agent → RK3188, Android 4.4.4 | Original embedded adapter, classic shell, 4 KiB payload, 3,525,228-byte native paced PUSH, new connection after transfer | PASS for measured operations; PUSH source checksum unavailable |
 | Android 4.4.4 RK3188 → local ADB daemon | Public experimental APK installed, started on Dalvik, generated a qualification report and reached RSA authorization | Partial: key not authorized; remaining tests not run |
-| Android 6 client runtime | API 23 build available | Physical qualification pending |
+| Android 6.0.1 ARM64 Allwinner → local ADB daemon | Experimental checksum-corrected build `fbc360aea88a`, 1024-byte frame profile, 1/10/50 MiB verified native transfers and all other checks | PASS 11/11; intermittent handshake retry |
 
 The original embedded adapter and extracted public Java library share implementation lineage but are not identical binaries. Local disk copy tests and HTTP delivery are not native ADB sync qualification. See [FIELD_TESTS.md](FIELD_TESTS.md) for precise evidence and limitations.
 
@@ -34,6 +34,7 @@ The original embedded adapter and extracted public Java library share implementa
 | Early daemons omit the `features=` field in the connection banner | Accepts the connection and treats feature negotiation as absent. |
 | Devices without `shell_v2` do not recognize the newer shell service | Uses the classic `shell:` request for single commands. |
 | Early daemons advertise a small maximum payload (often 4 KiB) | Waits for each file-transfer acknowledgement, even when the daemon advertises optional features. |
+| Classic SYNC frame boundaries and partial-buffer checksums | Experimental legacy SYNC v1 sends complete bounded records and passes exact-length arrays to the pinned dadb writer. |
 | A sync stream closes or refuses an acknowledgement | Aborts the transfer instead of continuing to send data. |
 | Local file handles remain open after dadb File-based transfers | Closes owned file sources and sinks explicitly on both legacy and modern paths. |
 | An incompatible dadb version lacks required internal symbols | Rejects legacy file transfers explicitly instead of silently disabling pacing. |
@@ -147,7 +148,7 @@ An interrupted or failed verification can leave the destination changed.
 - **Client**: Java/JVM 17; Android integration requires a compatible build toolchain and support for dadb's Java library APIs. For Android host versions lacking `java.util.Base64`, configure core-library desugaring and test the actual runtime; the host and target requirements are distinct.
 - **Target**: Android devices that expose authorized classic TCP ADB. Capability depends on the daemon and firmware. A USB-only device, a device that exposes only wireless pairing, or a recovery build that exposes only sideload requires a different transport or service.
 - **Shell results:** prefer `LegacyAdb.shellResult()`. Its exit code is empty for classic shell, whose output may include stderr. Shell v2 returns separate output and an exit code from 0 to 255. Interactive `openShell()` requires shell v2. The inherited `Dadb.shell()` API retains its synthetic zero for classic-shell compatibility.
-- **Transfers:** use the public `push()` methods for the paced legacy path. Raw streams and direct `openSync()` are not paced by this adapter. Other dadb methods are delegated; they are not all guaranteed on legacy targets.
+- **Transfers:** use the public `push()` methods for the paced legacy path. Legacy `push()` and `pull()` use framed SYNC v1 on this experimental branch. Raw streams and direct `openSync()` are not paced by this adapter. Other dadb methods are delegated; they are not all guaranteed on legacy targets.
 - **Operations:** the initial socket connection and authorization have deadlines. Operations on an established connection have a deadline when run through `runWithTimeout`.
 - This is not a wireless-debugging pairing client, device-discovery scanner, security bypass, firmware flasher or remote-control server. It does not enable TCP ADB, acquire credentials or grant permissions.
 - Because the adapter uses internal dadb ABI symbols, the pinned version and ABI regression test are part of its compatibility contract.
