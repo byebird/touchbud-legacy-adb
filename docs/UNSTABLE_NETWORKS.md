@@ -13,7 +13,24 @@ Field qualification over a private VPN exposed intermittent connectivity and var
 
 These helpers are opt-in experimental code, not a released RemoteDroid feature. CI fixtures are not a substitute for testing on authorized physical targets.
 
-## Resumable transfers — design, not implemented
+## Resumable transfers — experimental coordinator and JVM reference endpoint
+
+Implemented: `ResumableTransfer` prepares an immutable manifest (session UUID, logical endpoint/destination IDs, full SHA-256, ordered chunk hashes), saves/loads it atomically, revalidates the local source before remote writes, checks stored chunk hashes on every resume, sends only missing or corrupt chunks, and requests an atomic verified commit. Default chunk size is 1 MiB, configurable 64 KiB–4 MiB; maximum file 50 MiB, caller-selected deadline up to 90 minutes. Progress reports verified bytes and reused/sent chunks, not final publication. Endpoint calls must honor the supplied remaining deadline. The coordinator never replays arbitrary commands or blindly appends.
+
+`FileStagingEndpoint` is a cooperating JVM filesystem reference implementation, **not** a TCP ADB or Android endpoint. It requires a caller-owned private directory, a single trusted endpoint process with exclusive access, an explicitly allowed atomic replacement policy, and a filesystem supporting atomic moves. It checks available space, isolates UUID staging directories, rehashes stored chunks, verifies full assembly before publication and supports idempotent reconciliation when the final file matches. Explicit cleanup removes only the known session artifacts after publication. It does not claim hard interruption of blocked filesystem I/O, power-loss durability, multi-process locking, agent authentication, or automatic retention/expiry.
+
+```java
+var manifest = ResumableTransfer.prepare(source, "approved-endpoint", "poster", ResumableTransfer.DEFAULT_CHUNK);
+ResumableTransfer.save(manifest, checkpoint);
+// On a subsequent invocation, load the same checkpoint rather than prepare a new session.
+var saved = ResumableTransfer.load(checkpoint);
+var result = ResumableTransfer.upload(source, saved, endpoint, Duration.ofMinutes(90),
+    (verified, total, reused, sent) -> System.out.println(verified + "/" + total));
+```
+
+Here `endpoint` must be a cooperating, authorized implementation; the reference implementation is intended for local qualification. Production Android/RemoteDroid transport, capability negotiation, identity binding, quotas across sessions, durable commit state, safe expiry and reconnect orchestration remain open. No fallback to a shell append or plain SYNC retry.
+
+### Architecture and remaining integration
 
 Classic SYNC v1 SEND/RECV has no portable seek/resume offset. Repeating SEND on an existing destination can truncate it; counting acknowledged bytes does not guarantee durable storage. Do not retry an interrupted write against a live destination or append blindly.
 
