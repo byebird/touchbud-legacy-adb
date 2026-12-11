@@ -327,3 +327,24 @@ Next: add transfer phase/progress telemetry, evaluate 4096-byte frames on approv
 Operator console output from the same desktop runner, with the 1/10/50 MiB and 100-command profile requested. The handshake passed (1005 ms), classic shell passed (310 ms), and verified 1 MiB push, independent pull, SHA-256 and cleanup passed again (129297 ms). The 10 MiB check returned SocketTimeoutException after 603114 ms. The Windows PowerShell invocation then returned to the prompt with NativeCommandError; no 50 MiB or remaining check results were supplied. This is a timed-out operation, not evidence of corrupted bytes, and the final scratch-file cleanup and daemon health have not been independently confirmed. The prior 9/9 selected-check result remains valid for the smaller profile.
 
 The default complete legacy frame size is 1024 bytes. Round-trip acknowledgement overhead over the VPN is a plausible contributor, but individual transfer phases and actual RTT were not captured. The desktop runner now offers an explicit frame profile for the verified push and its streamed read-back, retains the default profile for the separate independent pull, prints phase markers, preserves native diagnostics and stops further hardware checks after a failed transfer. Deadlines remain unchanged; first compare a bounded 1 MiB run at 4096 bytes on approved hardware before considering larger tests. These runner changes need CI and physical verification.
+
+
+### KitKat 4096-byte outgoing frame profile — 9/9 PASS (2026-12-11)
+
+Operator console output, desktop runner at [19d42294901d7529994c6064122d2f08328f000d](https://github.com/byebird/touchbud-legacy-adb/commit/19d42294901d7529994c6064122d2f08328f000d), report start 19:29:45 UTC. Before this run, the private VPN connection recovered; an authorized standard ADB check confirmed the expected model, 664.9 MiB free, no remaining qualification scratch files, and the signage player in the foreground. The standard ADB connection was then disconnected. The earlier VPN outage is documented as an observed connectivity failure, not an established consequence of the 10 MiB transfer.
+
+| Check | Result | Duration |
+| --- | --- | ---: |
+| Handshake, authorization and device identity | PASS | 995 ms |
+| Classic shell | PASS | 369 ms |
+| 1 MiB verified native push, independent pull, SHA-256 and cleanup | PASS | 78082 ms |
+| Sleep preflight | PASS | 1703 ms |
+| Operation timeout closes transport | PASS | 504 ms |
+| Reconnect after timeout | PASS | 297 ms |
+| Cancellation preserves interrupt flag | PASS | 383 ms |
+| Reconnect after cancellation | PASS | 286 ms |
+| 20 sequential shell commands | PASS | 3067 ms |
+
+The 4096-byte profile applied to outgoing frames during verified push and streamed verification, with independent pull retaining the 1024-byte default. The total check was 39.6% shorter than the previous 129297 ms run (1.66x ratio). These are separate end-to-end runs over a variable-latency VPN, not controlled throughput benchmarks. No larger transfers were selected.
+
+Follow-up candidate adds phase timings and acknowledged/received byte counts, and uses the selected outgoing frame limit for independent pull as well. Incoming SYNC DATA record sizes remain controlled by the daemon; changing the outgoing RECV frame limit does not itself enlarge incoming packets or guarantee faster downloads. The 1024-byte default and existing deadlines remain unchanged. The follow-up requires CI and a new physical run; the full 10/50 MiB profile is still unqualified.
