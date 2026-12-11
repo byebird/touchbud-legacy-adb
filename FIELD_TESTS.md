@@ -297,3 +297,26 @@ The 4096-byte profile is a preferred candidate for this tested firmware;
 1024 remains the conservative default pending broader regression.
 The 512/2048 profiles, authorized KitKat run and exact-candidate modern
 hardware regression remain open. No production agent was changed.
+
+
+## Physical Android 4.4.4 target qualification — 2026-12-11
+
+**PASS: 9/9 selected hardware checks.** Operator-provided console output from the Windows Java 17 desktop runner at [7d2fe1660f85480c7ff7c6125e5f494eaf309346](https://github.com/byebird/touchbud-legacy-adb/commit/7d2fe1660f85480c7ff7c6125e5f494eaf309346), against an authorized physical RK3188 Android 4.4.4 / API 19 target over a private VPN. Report started 18:22:28 UTC. The existing authorized local key was used without a new key offer. Maven passed all 25 tests; [CI run 81](https://github.com/byebird/touchbud-legacy-adb/actions/runs/48843480610) also passed.
+
+| Check | Result | Duration |
+| --- | --- | ---: |
+| Handshake, authorization and device identity | PASS | 867 ms |
+| Classic shell output | PASS | 343 ms |
+| 1 MiB verified native push, independent pull, SHA-256 and cleanup | PASS | 137462 ms |
+| Sleep preflight | PASS | 1657 ms |
+| Operation timeout closes transport | PASS | 523 ms |
+| Reconnect after timeout | PASS | 301 ms |
+| Cancellation preserves interrupt flag | PASS | 411 ms |
+| Reconnect after cancellation | PASS | 275 ms |
+| 20 sequential shell commands | PASS | 2908 ms |
+
+Earlier runs failed during local key parsing; the desktop-only PEM reader now accepts unencrypted PKCS#1 and PKCS#8 RSA keys with LF or CRLF line endings, covered by synthetic-key tests. The corrected build then timed out reading the first handshake response (before AUTH). After the operator disconnected the concurrent standard ADB client and allowed a brief pause, the Java runner succeeded. This is evidence of a possible connection-contention issue, not proof of the daemon's exact behavior.
+
+The transfer check includes verified push, streamed read-back, independent pull and cleanup; 137.462 s is end-to-end duration, not isolated wire throughput. The 10/50 MiB tests and 100-command profile were not selected. Exact frame profile and post-run foreground state were not captured in the supplied report excerpt. The test did not install an APK or intentionally change firmware or authorization. This qualifies the **desktop client against an API 19 target**, not the standalone API 19 Android host application. The earlier modern Android 13 result used a different build; exact-candidate modern regression remains outstanding.
+
+Next: add transfer phase/progress telemetry, evaluate 4096-byte frames on approved lab hardware, test longer transfers and repeat modern regression. Avoid concurrent client sessions on affected firmware until behavior is understood. No customer identifiers, local addresses, key material or local filesystem paths are included.
