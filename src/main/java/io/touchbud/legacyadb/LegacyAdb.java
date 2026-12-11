@@ -634,7 +634,12 @@ public final class LegacyAdb {
 
             final LegacyProtocol.PacedSender sender = new LegacyProtocol.PacedSender(
                     maxPayloadSize, (packet, length) -> {
-                writer.writeWrite(localId, remoteId, packet, 0, length);
+                // dadb 1.2.7 computes the checksum over the entire byte array,
+                // not the offset/length slice. A reused pacing buffer can retain
+                // stale bytes from a previous frame. Pass exactly the wire bytes
+                // so short final DATA, DONE and QUIT frames have valid checksums.
+                byte[] exact = length == packet.length ? packet : java.util.Arrays.copyOf(packet, length);
+                writer.writeWrite(localId, remoteId, exact, 0, exact.length);
                 try {
                     // Unlike dadb's nextMessage bridge, take() does not discard the
                     // stream queues when CLSE arrives. A previously queued WRTE
