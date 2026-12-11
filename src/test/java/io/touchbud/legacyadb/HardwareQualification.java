@@ -101,6 +101,40 @@ public final class HardwareQualification {
         }
     }
 
+    private static final class TransferMeter implements LegacyAdb.TransferObserver {
+        private final long total;
+        private String phase;
+        private long started, lastPrinted, bytes;
+
+        TransferMeter(long total) { this.total = total; }
+
+        @Override public synchronized void progress(String next, long count) {
+            long now = System.nanoTime();
+            if (!next.equals(phase)) {
+                if (phase != null) finish();
+                phase = next;
+                started = now;
+                lastPrinted = now;
+                bytes = 0;
+                System.out.printf("[TRANSFER] %s started%n", phase);
+            }
+            bytes = count;
+            if (count > 0 && (now - lastPrinted >= TimeUnit.SECONDS.toNanos(2) || count == total)) {
+                double seconds = Math.max(0.001, (now - started) / 1e9);
+                System.out.printf(Locale.ROOT, "[TRANSFER] %s %.1f%% (%d/%d bytes) %.1f KiB/s%n",
+                        phase, 100.0 * count / total, count, total, count / 1024.0 / seconds);
+                lastPrinted = now;
+            }
+        }
+
+        synchronized void finish() {
+            if (phase == null) return;
+            long ms = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started);
+            System.out.printf("[TRANSFER] %s completed in %d ms%n", phase, ms);
+            phase = null;
+        }
+    }
+
     private void transfer(int mib) throws Exception {
         Path source = Files.createTempFile("legacy-adb-source-", ".bin");
         Path returned = null;
@@ -117,15 +151,14 @@ public final class HardwareQualification {
                 require(shell(adb, "if [ -e " + remote + " ]; then echo EXISTS; else echo FREE; fi").equals("FREE"));
                 createdByTest = true;
                 System.out.printf("[TRANSFER] %d MiB: push and streamed SHA-256 verification; legacy frame limit %d bytes; deadline 10 min%n", mib, frameLimit);
+                TransferMeter meter = new TransferMeter(Files.size(source));
                 String digest = LegacyAdb.pushVerified(adb, Duration.ofMinutes(10),
-                        source.toFile(), remote, 0600, System.currentTimeMillis(), frameLimit);
+                        source.toFile(), remote, 0600, System.currentTimeMillis(), frameLimit, meter);
+                meter.finish();
                 require(expected.equalsIgnoreCase(digest));
-                System.out.printf("[TRANSFER] %d MiB: verified push passed; independent pull (default frame profile), deadline 10 min%n", mib);
-                File destination = returned.toFile();
-                LegacyAdb.runWithTimeout(adb, Duration.ofMinutes(10), c -> {
-                    c.pull(destination, remote);
-                    return null;
-                });
+                System.out.printf("[TRANSFER] %d MiB: verified push passed; independent pull, outgoing frame limit %d bytes, deadline 10 min%n", mib, frameLimit);
+                LegacyAdb.pullFile(adb, Duration.ofMinutes(10), returned.toFile(), remote, frameLimit, meter);
+                meter.finish();
                 require(Files.size(source) == Files.size(returned));
                 require(expected.equals(sha(returned)));
                 System.out.printf("[TRANSFER] %d MiB: independent SHA-256 matched; cleanup next%n", mib);
@@ -316,7 +349,7 @@ public final class HardwareQualification {
             report.println("UTC: " + Instant.now());
             report.println("Source commit: " + args[8]);
             report.println("Transport: direct TCP using LegacyAdb (not adb CLI)");
-            report.println("Verified push legacy frame limit: " + frameLimit + " bytes; independent pull default: " + LegacySync.DEFAULT_FRAME + " bytes");
+            report.println("Outgoing legacy frame limit for all transfer phases: " + frameLimit + " bytes; incoming DATA sizes are daemon-controlled");
             report.println();
             try {
                 if (!Files.exists(priv) && !Files.exists(pub) && generate) {
