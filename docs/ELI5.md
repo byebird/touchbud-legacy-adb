@@ -4,7 +4,7 @@
 
 ![A friendly little robot carries colorful parcels between a computer and an old Android display.](robot-translator.svg)
 
-[English hardware infographic](kitkat-hardware-en.svg)
+[English hardware infographic](kitkat-hardware-en.svg) · [Deutsche Hardware-Infografik](kitkat-hardware-de.svg)
 
 ## The little robot translator
 
@@ -18,9 +18,9 @@ flowchart LR
     B <-->|"A language the robot understands"| C["Old Android screen"]
 ```
 
-### The LEGO delivery
+### The building-block delivery
 
-Imagine sending a big LEGO castle to an old robot. Its mailbox is tiny, so the translator sends the pieces in small boxes, waiting for the robot to say “Got it!” after each one.
+Imagine sending a big castle made of little building blocks to an old robot. Its mailbox is tiny, so the translator sends the pieces in small boxes, waiting for the robot to say “Got it!” after each one.
 
 We discovered that our delivery system could make a mistake with the last, partly filled box. We fixed it. Now we can also check whether every piece arrived exactly as it was sent.
 
@@ -62,9 +62,9 @@ Egyszer volt, hol nem volt, voltak kis robotok, amelyek képeket, étlapokat és
 
 Ezért építettünk egy kis tolmácsot, akit **Touchbud Legacy ADB**-nek hívnak.
 
-### A LEGO-vár utazása
+### Az építőkockavár utazása
 
-Képzeld el, hogy egy nagy LEGO-várat szeretnénk elküldeni egy öreg robotnak. A postaládája nagyon kicsi, ezért a tolmács apró dobozokban küldi a darabokat, és mindig megvárja, amíg a robot azt mondja: „Megkaptam!”
+Képzeld el, hogy egy apró építőkockákból épített nagy várat szeretnénk elküldeni egy öreg robotnak. A postaládája nagyon kicsi, ezért a tolmács apró dobozokban küldi a darabokat, és mindig megvárja, amíg a robot azt mondja: „Megkaptam!”
 
 Rájöttünk, hogy a legutolsó, félig megtöltött doboznál hibázhatott a csomagküldő program. Ezt kijavítottuk. Most már azt is ellenőrizhetjük, hogy minden darab pontosan úgy érkezett-e meg, ahogyan elküldtük.
 
@@ -106,9 +106,9 @@ Es waren einmal kleine Roboter, die Bilder, Speisekarten und Plakate zeigten. Ma
 
 Deshalb bauten wir einen kleinen Übersetzer namens **Touchbud Legacy ADB**.
 
-### Die Reise der LEGO-Burg
+### Die Reise der Bausteinburg
 
-Stell dir vor, du möchtest eine große LEGO-Burg an einen alten Roboter schicken. Sein Briefkasten ist winzig. Der Übersetzer packt die Bausteine in kleine Schachteln und wartet nach jeder Schachtel auf ein „Angekommen!“.
+Stell dir vor, du möchtest eine große Burg aus kleinen Bausteinen an einen alten Roboter schicken. Sein Briefkasten ist winzig. Der Übersetzer packt die Bausteine in kleine Schachteln und wartet nach jeder Schachtel auf ein „Angekommen!“.
 
 Beim letzten, nur teilweise gefüllten Paket konnte unser Programm einen Fehler machen. Das haben wir korrigiert. Jetzt können wir auch prüfen, ob alle Bausteine genau so angekommen sind, wie wir sie verschickt haben.
 
