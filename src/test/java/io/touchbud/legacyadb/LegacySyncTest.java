@@ -107,6 +107,42 @@ class LegacySyncTest {
         assertThrows(IOException.class, () -> LegacySync.frameLimit(8, 512));
     }
 
+    @Test void progressCountsExactDataNotProtocolBytes() throws Exception {
+        List<Long> sent = new ArrayList<>();
+        byte[] bytes = new byte[1001];
+        LegacySync.send(new Buffer().write(bytes), Okio.buffer(new Frames()),
+                new Buffer().writeUtf8("OKAY").writeIntLe(0), "/data/local/tmp/test.bin",
+                0600, 0, 512, sent::add);
+        assertEquals(List.of(504L, 1001L), sent);
+        List<Long> received = new ArrayList<>();
+        Buffer destination = new Buffer();
+        Buffer reply = new Buffer().writeUtf8("DATA").writeIntLe(3).writeUtf8("abc")
+                .writeUtf8("DATA").writeIntLe(2).writeUtf8("de")
+                .writeUtf8("DONE").writeIntLe(0);
+        LegacySync.receive(destination, Okio.buffer(new Frames()), reply, "/data/local/tmp/test.bin",
+                4096, received::add);
+        assertEquals(List.of(3L, 5L), received);
+        assertEquals("abcde", destination.readUtf8());
+    }
+
+    @Test void failedFrameDoesNotReportAcknowledgedBytes() {
+        List<Long> sent = new ArrayList<>();
+        int[] writes = {0};
+        Sink sink = new Sink() {
+            @Override public void write(Buffer b, long n) throws IOException {
+                b.skip(n);
+                if (++writes[0] == 3) throw new IOException("peer disconnected");
+            }
+            @Override public void flush() {}
+            @Override public Timeout timeout() { return Timeout.NONE; }
+            @Override public void close() {}
+        };
+        assertThrows(IOException.class, () -> LegacySync.send(
+                new Buffer().write(new byte[2000]), Okio.buffer(sink), new Buffer(),
+                "/data/local/tmp/test.bin", 0600, 0, 512, sent::add));
+        assertEquals(List.of(504L), sent);
+    }
+
     @Test void noDataOrDoneAfterFailedFrame() {
         int[] writes = {0};
         Sink sink = new Sink() {
