@@ -25,6 +25,16 @@ Status as of 2026-12-11. The repository and Android debug tester previews are pu
 - [ ] Verify release-candidate provenance, licenses and dependency inventory; confirm private vulnerability reporting is enabled before a stable release.
 - [ ] Optional: namespace ownership and signed source/documentation publication to Maven Central after verification.
 
+## Unstable-network qualification
+
+See [resilient transfer design](docs/UNSTABLE_NETWORKS.md).
+
+- [ ] Verify progress-aware idle and fixed hard deadlines on physical legacy hardware.
+- [ ] Validate bounded reconnect with trusted keys, expected identity and no write replay.
+- [ ] Validate authenticated link measurements and qualified frame recommendations.
+- [ ] Implement capability-gated resumable staged chunks, manifest verification, atomic publication and retention; test interruption and recovery before deployment.
+- [ ] Integrate qualified behavior into RemoteDroid; expose phase/progress and distinct offline, stalled and verified states.
+
 ## Upstream contribution
 
 Before proposing patches to dadb, reproduce each issue against its current upstream branch. If fixed already, document the result and do not duplicate the patch. Otherwise submit separate minimal fixes for banner parsing, classic shell behavior, acknowledged writes, and partial-array checksum handling, with tests. Include no customer information or private application code unrelated to the issue.
