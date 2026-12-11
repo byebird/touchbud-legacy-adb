@@ -29,13 +29,13 @@ public final class ResumableTransfer {
             validateId(destinationId);
             if (size < 0 || size > MAX_FILE || chunkSize < MIN_CHUNK || chunkSize > MAX_CHUNK)
                 throw new IllegalArgumentException("file or chunk size outside supported bounds");
-            chunks = List.copyOf(chunks);
+            chunks = Collections.unmodifiableList(new ArrayList<>(chunks));
             if (chunks.size() != (size + chunkSize - 1) / chunkSize || !validHash(sha256)
                     || chunks.stream().anyMatch(h -> !validHash(h)))
                 throw new IllegalArgumentException("invalid manifest digests or chunk count");
         }
         public int length(int index) {
-            Objects.checkIndex(index, chunks.size());
+            if (index < 0 || index >= chunks.size()) throw new IndexOutOfBoundsException("chunk index");
             return (int)Math.min(chunkSize, size - (long)index * chunkSize);
         }
     }
@@ -81,7 +81,7 @@ public final class ResumableTransfer {
             while (left > 0) {
                 interrupted();
                 int count = (int)Math.min(left, chunkSize);
-                byte[] bytes = in.readNBytes(count);
+                byte[] bytes = readBytes(in, count);
                 if (bytes.length != count) throw new IOException("source changed during preparation");
                 full.update(bytes);
                 chunks.add(hash(bytes));
@@ -182,7 +182,7 @@ public final class ResumableTransfer {
         try (InputStream in = Files.newInputStream(source)) {
             for (int i = 0; i < manifest.chunks().size(); i++) {
                 deadline.remaining();
-                byte[] bytes = in.readNBytes(manifest.length(i));
+                byte[] bytes = readBytes(in, manifest.length(i));
                 String expected = manifest.chunks().get(i);
                 if (bytes.length != manifest.length(i) || !hash(bytes).equals(expected))
                     throw new IOException("source changed during upload");
@@ -203,6 +203,20 @@ public final class ResumableTransfer {
         }
         endpoint.commit(manifest, deadline.remaining());
         return new Result(verified, reused, sent, false);
+    }
+
+    // Avoid newer InputStream methods on Android 6.
+    private static byte[] readBytes(InputStream in, int count) throws IOException {
+        byte[] bytes = new byte[count];
+        int offset = 0;
+        while (offset < count) {
+            interrupted();
+            int n = in.read(bytes, offset, count - offset);
+            if (n < 0) break;
+            if (n == 0) throw new IOException("source read made no progress");
+            offset += n;
+        }
+        return offset == count ? bytes : Arrays.copyOf(bytes, offset);
     }
 
     static void interrupted() throws InterruptedIOException {
