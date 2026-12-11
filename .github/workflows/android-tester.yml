@@ -27,21 +27,25 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.7'
-      - name: Build API 23 compatible debug APK
+      - name: Build experimental API 19 debug APK
         run: |
           if ! gradle -p android-tester --no-daemon assembleDebug lintDebug; then
             find android-tester/app/build -name lint-results-debug.txt -exec cat {} + || true
             exit 1
           fi
+      - name: Verify KitKat-compatible APK signature
+        run: |
+          tool=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
+          "$tool" verify --min-sdk-version 19 --verbose android-tester/app/build/outputs/apk/debug/app-debug.apk
       - name: Prepare APK and checksum
         run: |
           mkdir -p dist
-          cp android-tester/app/build/outputs/apk/debug/app-debug.apk dist/LegacyAdbTester-debug.apk
+          cp android-tester/app/build/outputs/apk/debug/app-debug.apk dist/LegacyAdbTester-KitKat-debug.apk
           cd dist
-          sha256sum LegacyAdbTester-debug.apk > SHA256SUMS.txt
+          sha256sum LegacyAdbTester-KitKat-debug.apk > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: legacy-adb-android-tester
+          name: legacy-adb-kitkat-tester
           path: dist/
           if-no-files-found: error
           retention-days: 30
