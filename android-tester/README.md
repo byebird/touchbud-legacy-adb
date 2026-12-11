@@ -1,9 +1,11 @@
-# Legacy ADB Tester for Android
+# Legacy ADB Tester for Android — experimental KitKat branch
+
+This experimental branch targets API 19. It is not a qualified release and must not be installed on a production display until installation and runtime behavior have been checked. The stable API 23 build remains on main.
 
 An opt-in hardware qualification application for the **same Java source files** used by the desktop Maven library. The test harness is an Android adaptation of HardwareQualification.java; the adapter is compiled directly from the repository's src/main/java, not copied or reimplemented.
 
-- Application ID: io.touchbud.legacyadb.tester
-- Android host: API 23 (Android 6.0) or newer. Android 6 runtime compatibility must be established by actual tests, not inferred from the minimum SDK.
+- Application ID: io.touchbud.legacyadb.tester.kitkat
+- Android host: API 19 (Android 4.4) or newer, experimental. Passing lint and APK signing verification do not establish runtime compatibility. The pinned dadb and Okio dependencies still require Dalvik/runtime qualification.
 - Target: an explicitly authorized IPv4 TCP ADB endpoint on the local network or loopback.
 - Java 17, AGP 8.5.2, Gradle 8.7, compile SDK 34, core library desugaring 2.0.4.
 - Dependencies: dadb 1.2.7 and Okio 3.6.0, matching the desktop adapter.
@@ -16,7 +18,7 @@ From a clean Git checkout with JDK 17, Android SDK 34 and Gradle 8.7:
 gradle -p android-tester --no-daemon assembleDebug lintDebug
 ```
 
-The Android tester APK workflow builds and uploads the debug APK plus SHA256SUMS.txt as an Actions artifact. Debug signing is for qualification only; a separately built APK may have a different debug signing key. Do not replace an installed package signed with an unrelated key without explicit approval; uninstalling the tester removes its private key and reports.
+The Android tester APK workflow builds and uploads LegacyAdbTester-KitKat-debug.apk plus SHA256SUMS.txt as an Actions artifact after lint and APK signature verification for API 19. Debug signing is for qualification only; a separately built APK may have a different debug signing key. Do not replace an installed package signed with an unrelated key without explicit approval; uninstalling the tester removes its private key and reports.
 
 Install the APK on an authorized test device using its normal installation mechanism. It is a separate application and does not update Touchbud Play or RemoteDroid. The tester does not enable TCP ADB, grant debugging permissions or request root.
 
