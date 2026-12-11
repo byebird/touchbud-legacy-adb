@@ -484,7 +484,11 @@ public final class LegacyAdb {
             try {
                 sync.send(source, remotePath, mode, lastModifiedMs);
             } finally {
-                closeQuietly(sync);
+                try {
+                    closeQuietly(sync);
+                } finally {
+                    closeQuietly(stream);
+                }
             }
         }
 
