@@ -2,7 +2,7 @@
 
 A vendor-independent Java compatibility adapter for authorized ADB-over-TCP connections. It is intended for phones, tablets, TV boxes and embedded Android devices that expose compatible ADB services. Java applications can use it without running a local ADB server or replacing the device operating system.
 
-**Status:** 0.1.0 development snapshot. The implementation is derived from a field-tested adapter in a maintained device-management application. The extracted library itself is not yet a verified hardware-tested release. GitHub Actions has verified the Maven build on Java 17, including the dadb ABI and loopback tests, and all ten dependency-free protocol regression checks. Physical-device retesting of the extracted artifact remains a release gate.
+**Status:** 0.1.0 development snapshot. The implementation is derived from a field-tested adapter in a maintained device-management application. The extracted public snapshot passed all 11 opt-in physical hardware checks on an Amazon Fire TV Stick 4K Plus (Android 13), including verified 1, 10 and 50 MiB transfers, deadlines, cancellation and reconnection. It is not yet a qualified legacy-device release. GitHub Actions has verified the Maven build on Java 17, including the dadb ABI and loopback tests, and all ten dependency-free protocol regression checks. Independent legacy-device hardware qualification remains a release gate.
 
 **Field evidence:** On 11 December 2026, the original embedded adapter successfully connected to a physical RK3188 Android 4.4.4 device and ran a classic shell probe (protocol `0x01000000`, 4096-byte maximum payload, no advertised features). Source review confirms the shared implementation lineage. Historical production documentation also records a successful multi-megabyte transfer. See [FIELD_TESTS.md](FIELD_TESTS.md) for the anonymized observations, evidence boundaries and remaining tests.
 
@@ -14,6 +14,7 @@ A vendor-independent Java compatibility adapter for authorized ADB-over-TCP conn
 | Devices without `shell_v2` do not recognize the newer shell service | Uses the classic `shell:` request for single commands. |
 | Early daemons advertise a small maximum payload (often 4 KiB) | Waits for each file-transfer acknowledgement, even when the daemon advertises optional features. |
 | A sync stream closes or refuses an acknowledgement | Aborts the transfer instead of continuing to send data. |
+| Local file handles remain open after dadb File-based transfers | Closes owned file sources and sinks explicitly on both legacy and modern paths. |
 | An incompatible dadb version lacks required internal symbols | Rejects legacy file transfers explicitly instead of silently disabling pacing. |
 
 The upstream [dadb](https://github.com/mobile-dev-inc/dadb) library supplies the ADB transport and most operations. We pin `dev.mobile:dadb:1.2.7` because the adapter depends on specific internal ABI symbols. Whether later versions need these workarounds must be independently retested; the adapter makes no claim about current upstream releases.
@@ -152,7 +153,7 @@ The optional `-InstallPrerequisites` flag attempts to install missing Git, JDK a
 
 The runner checks the handshake, identity, shell output, verified push and independent read-back of 1, 10 and 50 MiB test files, SHA-256, timeout, cancellation, reconnection and 100 sequential shell commands. Use `-SizesMiB 1,10` or `-Iterations 20` to shorten the run. Only unique temporary files under `/data/local/tmp` are written; cleanup is attempted even after failure. No APK is installed or firmware changed. Run on a test device with adequate free space, not a production display. If the connection drops during cleanup, inspect and remove only the test's own leftover files.
 
-The local `target/hardware-report-*.md` records the source commit, hardware metadata and individual PASS/FAIL results. Review before sharing; nothing is automatically uploaded. This runner does not itself constitute a completed physical-device test, and a modern device pass does not replace tests against legacy targets.
+The local `target/hardware-report-*.md` records the source commit, hardware metadata and individual PASS/FAIL results. Review before sharing; nothing is automatically uploaded. The recorded Android 13 pass is available in [FIELD_TESTS.md](FIELD_TESTS.md#2026-12-11--public-artifact-on-physical-android-13). A modern device pass does not replace tests against legacy targets.
 
 ## Upstream
 
