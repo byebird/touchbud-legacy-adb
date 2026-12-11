@@ -18,6 +18,8 @@ public final class MainActivity extends Activity {
     private static final AtomicBoolean ACTIVE = new AtomicBoolean(false);
     private EditText host, port, model;
     private CheckBox allowKey, large;
+    private Spinner frameProfile;
+    private static final int[] FRAME_LIMITS = {512, 1024, 2048, 4096};
     private Button start, export, share;
     private TextView status, output;
     private ScrollView scroll;
@@ -54,6 +56,17 @@ public final class MainActivity extends Activity {
         large = new CheckBox(this);
         large.setText("Include optional 50 MiB transfer (1 and 10 MiB always tested)");
         panel.addView(large);
+        TextView profileLabel = new TextView(this);
+        profileLabel.setText("Legacy SYNC maximum frame (includes 8-byte header)");
+        panel.addView(profileLabel);
+        frameProfile = new Spinner(this);
+        ArrayAdapter<String> profiles = new ArrayAdapter<>(this,
+                android.R.layout.simple_spinner_item,
+                new String[]{"512 bytes", "1024 bytes (recommended first)", "2048 bytes", "4096 bytes"});
+        profiles.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        frameProfile.setAdapter(profiles);
+        frameProfile.setSelection(1);
+        panel.addView(frameProfile);
         start = new Button(this); start.setText("Run hardware tests"); panel.addView(start);
         status = new TextView(this); status.setText("Ready — no test started."); panel.addView(status);
         output = new TextView(this);
@@ -128,6 +141,7 @@ public final class MainActivity extends Activity {
         }
         if(!ACTIVE.compareAndSet(false,true)){toast("A test is already running.");return;}
         boolean offer=allowKey.isChecked();
+        int frameLimit=FRAME_LIMITS[frameProfile.getSelectedItemPosition()];
         int[] sizes=large.isChecked()?new int[]{1,10,50}:new int[]{1,10};
         lastReport=null; displayed.setLength(0); output.setText("");
         setBusy(true);
@@ -150,6 +164,7 @@ public final class MainActivity extends Activity {
                     report.println("Host Android: "+Build.VERSION.RELEASE+" / API "+Build.VERSION.SDK_INT);
                     report.println("Transport: direct TCP using shared public LegacyAdb");
                     report.println("Requested transfers: "+Arrays.toString(sizes)+" MiB; 100 sequential commands");
+                    report.println("Legacy SYNC maximum frame: "+frameLimit+" bytes including header; stop after first transfer failure.");
                     report.println();
                     report.flush();
                     try {
@@ -160,7 +175,7 @@ public final class MainActivity extends Activity {
                         if(!priv.isFile()||!pub.isFile())throw new IOException("Incomplete key pair");
                         AdbKeyPair key=AdbKeyPair.Companion.read(priv,pub);
                         result=new AndroidQualification(target,number,key,offer,expected,report,
-                                getCacheDir(),this::append).run(sizes,100);
+                                getCacheDir(),this::append,frameLimit).run(sizes,100);
                     }catch(Exception|LinkageError|AssertionError e){
                         android.util.Log.e("LegacyAdbTester","Qualification aborted",e);
                         report.println("Result: FAIL (setup/runtime: "+e.getClass().getSimpleName()+")");
@@ -197,7 +212,7 @@ public final class MainActivity extends Activity {
 
     private void setBusy(boolean busy){
         host.setEnabled(!busy);port.setEnabled(!busy);model.setEnabled(!busy);
-        allowKey.setEnabled(!busy);large.setEnabled(!busy);start.setEnabled(!busy);
+        allowKey.setEnabled(!busy);large.setEnabled(!busy);frameProfile.setEnabled(!busy);start.setEnabled(!busy);
         export.setEnabled(!busy&&lastReport!=null);share.setEnabled(!busy&&lastReport!=null);
     }
 
