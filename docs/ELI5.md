@@ -1,8 +1,10 @@
 # Explain it like I'm five 🧸
 
-[English](#the-little-robot-translator) · [Magyar](#a-kis-robottolmács) · [Technical README](../README.md)
+[English](#the-little-robot-translator) · [Deutsch](#der-kleine-roboter-übersetzer) · [Magyar](#a-kis-robottolmács) · [Technical README](../README.md)
 
 ![A friendly little robot carries colorful parcels between a computer and an old Android display.](robot-translator.svg)
+
+[English hardware infographic](kitkat-hardware-en.svg)
 
 ## The little robot translator
 
@@ -95,6 +97,43 @@ Egy robotot nem kell csak azért kidobni, mert régebbi nyelven beszél. Ha még
 A kis tolmácsunk nyílt forráskódú, így mások is tanulhatnak belőle, és továbbfejleszthetik. A célunk, hogy a megfelelő tesztek után a RemoteDroidba is beépítsük a javításokat.
 
 **Újra megtanítjuk a mai technológiát arra, hogy beszélgessen a múlttal.**
+
+---
+
+## Der kleine Roboter-Übersetzer
+
+Es waren einmal kleine Roboter, die Bilder, Speisekarten und Plakate zeigten. Manche waren jung, andere schon über zehn Jahre alt. Die alten Roboter erledigten ihre Arbeit noch gut, aber neue Computerprogramme verstanden ihre Sprache manchmal nicht mehr.
+
+Deshalb bauten wir einen kleinen Übersetzer namens **Touchbud Legacy ADB**.
+
+### Die Reise der LEGO-Burg
+
+Stell dir vor, du möchtest eine große LEGO-Burg an einen alten Roboter schicken. Sein Briefkasten ist winzig. Der Übersetzer packt die Bausteine in kleine Schachteln und wartet nach jeder Schachtel auf ein „Angekommen!“.
+
+Beim letzten, nur teilweise gefüllten Paket konnte unser Programm einen Fehler machen. Das haben wir korrigiert. Jetzt können wir auch prüfen, ob alle Bausteine genau so angekommen sind, wie wir sie verschickt haben.
+
+### Die Tür mit dem Schlüssel
+
+Nur wer eine Erlaubnis hat, darf mit dem Roboter sprechen. Der Übersetzer benutzt einen genehmigten Schlüssel, statt das Schloss aufzubrechen. Über eine private Netzwerkverbindung kann ein berechtigter Computer auch mit einem weit entfernten Roboter sprechen.
+
+### Die Roboterschule
+
+Bei jeder Änderung prüft ein automatischer Lehrer namens CI die Hausaufgaben. Danach brauchen wir auch Prüfungen mit echten Robotern.
+
+Am 11. Dezember 2026:
+- Android 4.4.4: **9 von 9 ausgewählten physischen Tests bestanden**, einschließlich eines verifizierten 1-MiB-Pakets mit dem neuen Desktop-Java-Adapter.
+- Android 6.0.1: 11 von 11 physischen Tests mit dem korrigierten experimentellen Tester bestanden.
+- Android 13: 11 von 11 physischen Tests mit einem früheren Build bestanden.
+
+Das sind unterschiedliche Geräte und Builds. Größere KitKat-Dateien, die eigenständige API-19-App und die neue Version auf modernen Geräten müssen noch weiter geprüft werden.
+
+Zuerst blieb der alte Roboter still, als zwei Programme mit ihm sprechen wollten. Nachdem eines seine Verbindung beendet hatte, funktionierte der Test. Ob die gleichzeitigen Verbindungen wirklich die Ursache waren, muss noch genauer untersucht werden.
+
+### Warum ist das wichtig?
+
+Ein alter Roboter muss nicht weggeworfen werden, nur weil er eine ältere Sprache spricht. Wenn er noch sicher und sinnvoll nutzbar ist, möchten wir ihm helfen, weiterzuarbeiten. Unser Übersetzer ist Open Source, damit andere Menschen ihn verstehen und verbessern können. Nach der Qualifikation möchten wir die Verbesserungen auch in RemoteDroid integrieren.
+
+**Wir bringen der heutigen Technologie bei, mit der Technologie von gestern zu sprechen.**
 
 ---
 
