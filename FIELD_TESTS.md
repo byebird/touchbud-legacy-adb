@@ -1,6 +1,6 @@
 # Hardware field evidence
 
-This document distinguishes measurements of the original embedded adapter from tests of this extracted Java library. The original implementation has been used on physical devices; the separate, evolved public snapshot has now passed a modern Android hardware qualification and still requires independent legacy-device tests.
+This document distinguishes measurements of the original embedded adapter from tests of this extracted Java library. The original implementation has been used on physical devices; the separate, evolved public snapshot has now passed a modern Android hardware qualification and has also been launched on a physical API 19 host; complete independent legacy-device qualification remains pending.
 
 ## 2026-12-11 — classic ADB probe, original embedded adapter
 
@@ -77,6 +77,55 @@ An earlier run at commit 94efcec96fd9de3dbdb7d2dd777d235324ccf47d passed eight c
 
 A clean Windows build on the test host passed all 13 Maven tests; [CI](https://github.com/byebird/touchbud-legacy-adb/actions/runs/48779108400) also passed on both Windows and Ubuntu, including the new file-handle regression. The physical run establishes modern-device compatibility for this snapshot, not independent legacy-target hardware qualification or proof of the paced transfer path on physical hardware.
 
+## 2026-12-11 — physical RK3188 follow-up, embedded adapter and standalone KitKat preview
+
+Operator-provided command transcripts establish two distinct test tracks. No customer names, network addresses, identifiers or ADB key material are included.
+
+### Embedded production adapter: Android 9 host → Android 4.4.4 target
+
+Target properties independently queried: Android 4.4.4, API 19, rk3188, armeabi-v7a, shell UID 2000, RSA authorization enabled. Negotiated protocol 0x01000000, 4096-byte payload, no advertised features, paced push reported.
+
+| Check | Result | Evidence |
+| --- | --- | --- |
+| Authorized handshake and classic shell | PASS | Repeated successful shell commands |
+| Sequential output within one shell | PASS | All 100 numbered lines received |
+| Multi-payload shell output | PASS | All 200 numbered lines with 36-character suffix received (8,892 bytes with LF line endings) |
+| Native paced ADB PUSH | PASS, size only | Published helper APK, 3,525,228 bytes on target; no installation |
+| Native PUSH destination MD5 | Recorded | 53f5def881877ceef58224275c063406; source checksum unavailable, so end-to-end equality unverified |
+| New authorized connection after PUSH | PASS | RECONNECT_OK, correct model and continuing uptime |
+| Target-local 1 MiB write/copy | PASS | 1,048,576 bytes; both MD5 b6d81b360a5672d80c27430f39153e2c; cmp succeeded |
+| Target-local 10 MiB write/copy | PASS | 10,485,760 bytes; both MD5 f1c9645dbc14efddc7d8a322685f26eb; cmp succeeded |
+| Diagnostic scratch cleanup | PASS | Same rounded free-space reading before and after the diagnostic batch |
+| Final APK staging cleanup | PASS | Both temporary APK paths confirmed absent; 665.0 MB free |
+| Signage foreground activity | PASS | Same resumed player activity before/after diagnostic batch and after final cleanup; visual playback not independently verified |
+
+The 1/10 MiB file checks were target-local disk operations, not ADB PUSH/PULL tests. The numbered output loops were each a single shell command, not 100 or 200 separate ADB requests. A post-PUSH connection succeeded; forced timeout and cancellation recovery were not qualified.
+
+### Standalone experimental KitKat host application
+
+Tested build: [a2c593033ec57eb029e6b849543a290fa9bcdbb9](https://github.com/byebird/touchbud-legacy-adb/commit/a2c593033ec57eb029e6b849543a290fa9bcdbb9), [preview release](https://github.com/byebird/touchbud-legacy-adb/releases/tag/android-tester-v0.1.0-preview).
+
+| Check | Result | Evidence |
+| --- | --- | --- |
+| Source APK integrity | PASS | 2,317,954 bytes; SHA-256 92d7d03712cedae8f86c2e0b9e9235a2a2c19a4bdfde2c793b6a137e045eff0b verified on Android 9 |
+| LAN HTTP delivery to API 19 | PASS | Same size and MD5 bdce49c4548896450ca85b4d34c9dbe8 at both ends |
+| APK installation | PASS | Package manager returned Success |
+| Dalvik startup and UI | PASS | Running process, resumed activity and UI hierarchy; no AndroidRuntime error in inspected log |
+| Runner reaches authentication preflight | PASS | Report generated on API 19 |
+| Untrusted key, offer disabled | FAIL (authorization) | AdbUnauthorizedException after 106 ms |
+| Untrusted key, explicit offer enabled | FAIL (authorization) | AdbUnauthorizedException after 60,185 ms; system log recorded receipt of public key and start of Android confirmation activity |
+| Remaining independent hardware qualification | NOT RUN | Dependent checks omitted after authentication failure |
+
+The HTTP transfer used a one-shot LAN file response and legacy BusyBox wget; it is not evidence of native ADB sync. MD5 here checks accidental corruption only, not authenticity. The standalone app was installed and executed on a physical KitKat host, but successful authorized operation of the public adapter on that host is still unverified. No private key was exported or copied, and RSA authorization remained enabled. The original player was confirmed in the foreground at the end; the tester remains installed.
+
+### Lessons and next steps
+
+- Separate embedded-adapter target qualification from independent public-adapter host/runtime qualification. Do not equate installation or a working UI with a complete library pass.
+- Legacy devices may lack SHA-256 utilities, modern shell features and HTTPS download support. For native sync verification, independently pull back and hash on the trusted client.
+- Offer an explicit, separate authorization preflight with clear timeout/denial status and a longer opt-in approval window. Keep normal Android consent and preserve existing access.
+- An optional management-agent qualification module may reuse its existing authorized connection internally, without exporting keys or changing trust settings. Report host and target OS independently; use bounded tests, unique scratch files, cancellation and cleanup, and preserve production workloads.
+- Outstanding: independently authorized public adapter on API 19; native verified 1/10/50 MiB push/pull on legacy target; 100 distinct ADB operations; forced timeout/cancellation and recovery on legacy hardware.
+
 ## Qualification of the extracted public snapshot
 
 The public implementation retains the core compatibility mechanisms but extends them, including small-payload pacing selection, explicit operation deadlines and cancellation, and SHA-256 read-back verification. The December probe and historical measurements must not be represented as execution of the extracted artifact.
@@ -85,8 +134,8 @@ The public implementation retains the core compatibility mechanisms but extends 
 | --- | --- |
 | Maven build, dadb ABI and loopback tests | Verified in CI |
 | Dependency-free protocol regression tests | Verified (10 checks) |
-| Physical-device execution of the extracted artifact | PASS on Android 13 |
+| Physical-device execution of the extracted artifact | Full qualification PASS on Android 13; API 19 host startup verified, authorization blocked |
 | Verified file transfer on physical hardware | PASS on Android 13 (1, 10, 50 MiB) |
-| Legacy and modern target regression matrix | Modern target PASS; independent legacy hardware pending |
+| Legacy and modern target regression matrix | Modern target PASS; embedded legacy target checks recorded; independent legacy qualification pending |
 
 See [RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md) for remaining gates. Public reports omit customer identifiers, network addresses, device IDs, credentials and private repository links.
