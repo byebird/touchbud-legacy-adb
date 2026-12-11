@@ -159,6 +159,14 @@ The local `target/hardware-report-*.md` records the source commit, hardware meta
 
 The preferred long-term outcome is to contribute generally useful, tested fixes to dadb itself. This adapter is intentionally small. Bug reports and improvements that apply to other implementations are welcome; never include private device keys, network addresses, customer data or logs containing credentials.
 
+## Project and attribution
+
+**Project founder and maintainer:** [Balázs Szaradics MSc. (byebird)](https://github.com/byebird)  
+**Project:** Touchbud / Feedex Ltd. (FEEDEX Kft.)  
+**Website:** [touchbud.com](https://touchbud.com)
+
+Please retain the applicable copyright and attribution notices when redistributing the project or derivative works, in accordance with Apache 2.0. See [NOTICE](NOTICE) for project and upstream attribution.
+
 ## License
 
 Apache License 2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
