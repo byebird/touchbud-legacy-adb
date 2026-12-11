@@ -152,32 +152,37 @@ class LegacyAdbHandshakeTest {
                 OutputStream out = socket.getOutputStream();
                 Message push = acceptService(socket, "sync:\0", "device::\0");
                 send(out, OKAY, 1, push.arg0, new byte[0]);
-                Buffer request = new Buffer();
+                Buffer fileBytes = new Buffer();
                 String destination = path + ",420";
-                int requestSize = 24 + destination.length() + sent.length;
-                while (request.size() < requestSize) {
+                int dataFrames = 0;
+                boolean sawSend = false;
+                while (true) {
                     Message packet = read(in);
                     assertEquals(WRTE, packet.command);
                     assertTrue(packet.payload.length <= 1024);
                     Buffer frame = new Buffer().write(packet.payload);
                     String type = frame.readUtf8(4);
                     int arg = frame.readIntLe();
-                    if ("SEND".equals(type) || "DATA".equals(type)) {
+                    if ("SEND".equals(type)) {
+                        assertFalse(sawSend);
+                        assertEquals((long)arg, frame.size());
+                        assertEquals(destination, frame.readUtf8());
+                        sawSend = true;
+                    } else if ("DATA".equals(type)) {
+                        assertTrue(sawSend);
                         assertEquals((long)arg, frame.size(), "record must not be split across WRTE packets");
+                        assertEquals(dataFrames < 3 ? 1016 : 64, arg);
+                        fileBytes.write(frame, arg);
+                        dataFrames++;
                     } else {
                         assertEquals("DONE", type);
                         assertEquals(0L, frame.size());
                     }
-                    request.write(packet.payload);
                     send(out, OKAY, 1, push.arg0, new byte[0]);
+                    if ("DONE".equals(type)) break;
                 }
-                assertEquals("SEND", request.readUtf8(4));
-                assertEquals(destination, request.readUtf8(request.readIntLe()));
-                assertEquals("DATA", request.readUtf8(4));
-                assertArrayEquals(sent, request.readByteArray(request.readIntLe()));
-                assertEquals("DONE", request.readUtf8(4));
-                request.readIntLe();
-                assertTrue(request.exhausted());
+                assertEquals(4, dataFrames);
+                assertArrayEquals(sent, fileBytes.readByteArray());
                 send(out, WRTE, 1, push.arg0, bytes("OKAY\0\0\0\0"));
                 assertEquals(OKAY, read(in).command);
                 finishSync(in, out, push.arg0, 1);
