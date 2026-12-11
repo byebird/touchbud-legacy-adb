@@ -133,9 +133,10 @@ class LegacyAdbHandshakeTest {
     }
 
     @ParameterizedTest
-    @ValueSource(booleans = {true, false})
+    @ValueSource(strings = {"match", "mismatch", "file"})
     @Timeout(12)
-    void verifiesUploadedBytesThroughLegacySync(boolean matches, @TempDir Path temp) throws Exception {
+    void verifiesUploadedBytesThroughLegacySync(String variant, @TempDir Path temp) throws Exception {
+        boolean matches = !variant.equals("mismatch");
         byte[] sent = bytes("transfer fixture");
         byte[] received = matches ? sent : bytes("changed fixture!");
         assertEquals(sent.length, received.length);
@@ -188,7 +189,19 @@ class LegacyAdbHandshakeTest {
             });
             try (Dadb adb = LegacyAdb.create(server.getInetAddress().getHostAddress(), server.getLocalPort(), null)) {
                 Duration timeout = Duration.ofSeconds(4);
-                if (matches) {
+                if (variant.equals("file")) {
+                    Path returned = temp.resolve("returned.txt");
+                    LegacyAdb.runWithTimeout(adb, timeout, connection -> {
+                        connection.push(file.toFile(), path, 0644, 0);
+                        connection.pull(returned.toFile(), path);
+                        return null;
+                    });
+                    assertArrayEquals(sent, Files.readAllBytes(returned));
+                    // Windows rejects deletion while a File Source/Sink remains open.
+                    // Check before disconnecting so transport shutdown cannot hide a leak.
+                    Files.delete(file);
+                    Files.delete(returned);
+                } else if (matches) {
                     String expected = okio.ByteString.of(sent).sha256().hex();
                     assertEquals(expected, LegacyAdb.pushVerified(adb, timeout, file.toFile(), path, 0644, 0));
                 } else {
