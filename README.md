@@ -155,6 +155,10 @@ The runner checks the handshake, identity, shell output, verified push and indep
 
 The local `target/hardware-report-*.md` records the source commit, hardware metadata and individual PASS/FAIL results. Review before sharing; nothing is automatically uploaded. The recorded Android 13 pass is available in [FIELD_TESTS.md](FIELD_TESTS.md#2026-12-11--public-artifact-on-physical-android-13). A modern device pass does not replace tests against legacy targets.
 
+## Android hardware tester (API 23+)
+
+The [Android tester](android-tester/README.md) compiles the same public adapter source files into a separate APK, with an explicit target, opt-in ADB key offer, fixed qualification checks and local report export. It can test an authorized local daemon via loopback or another private-LAN device. Obtain the debug APK and checksum from the [Android tester APK workflow](https://github.com/byebird/touchbud-legacy-adb/actions/workflows/android-tester.yml). Android 6 runtime qualification remains pending until an actual device run completes.
+
 ## Upstream
 
 The preferred long-term outcome is to contribute generally useful, tested fixes to dadb itself. This adapter is intentionally small. Bug reports and improvements that apply to other implementations are welcome; never include private device keys, network addresses, customer data or logs containing credentials.
