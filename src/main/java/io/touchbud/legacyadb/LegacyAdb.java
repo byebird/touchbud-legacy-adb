@@ -183,7 +183,22 @@ public final class LegacyAdb {
      */
     public static String pushVerified(Dadb adb, Duration timeout, File source, String remotePath,
                                       int mode, long lastModifiedMs, int legacyFrameLimit) throws IOException {
+        return pushVerified(adb, timeout, source, remotePath, mode, lastModifiedMs, legacyFrameLimit, (phase, bytes) -> {});
+    }
+
+    /** Legacy DATA progress is acknowledged on push and written to the sink on pull.
+     * Modern transfers report phase boundaries only. The observer runs on the operation
+     * thread; keep it fast and nonblocking. A full byte count alone is not final success.
+     */
+    @FunctionalInterface public interface TransferObserver {
+        void progress(String phase, long bytes);
+    }
+
+    public static String pushVerified(Dadb adb, Duration timeout, File source, String remotePath,
+                                      int mode, long lastModifiedMs, int legacyFrameLimit,
+                                      TransferObserver observer) throws IOException {
         LegacySync.frameLimit(4096, legacyFrameLimit);
+        Objects.requireNonNull(observer, "observer");
         Objects.requireNonNull(source, "source");
         Objects.requireNonNull(remotePath, "remotePath");
         // dadb 1.2.7 writes path lengths as character counts before sending UTF-8 bytes.
@@ -192,17 +207,19 @@ public final class LegacyAdb {
         }
         return runWithTimeout(adb, timeout, connection -> {
             ByteString sent;
+            observer.progress("PUSH", 0);
             try (HashingSource hashing = HashingSource.sha256(Okio.source(source))) {
                 if (connection instanceof LegacyDadb client && client.pacedPush) {
-                    client.pushLegacy(hashing, remotePath, mode, lastModifiedMs, legacyFrameLimit);
+                    client.pushLegacy(hashing, remotePath, mode, lastModifiedMs, legacyFrameLimit, n -> observer.progress("PUSH", n));
                 } else {
                     connection.push(hashing, remotePath, mode, lastModifiedMs);
                 }
                 sent = hashing.hash();
             }
+            observer.progress("VERIFY_PULL", 0);
             try (HashingSink hashing = HashingSink.sha256(Okio.blackhole())) {
                 if (connection instanceof LegacyDadb client && client.pacedPush) {
-                    client.pullLegacy(hashing, remotePath, legacyFrameLimit);
+                    client.pullLegacy(hashing, remotePath, legacyFrameLimit, n -> observer.progress("VERIFY_PULL", n));
                 } else {
                     connection.pull(hashing, remotePath);
                 }
@@ -211,6 +228,30 @@ public final class LegacyAdb {
                 }
             }
             return sent.hex();
+        });
+    }
+
+    /** Independent pull with explicit outgoing legacy SYNC frame limit and byte progress.
+     * Incoming DATA record sizes remain controlled by the daemon.
+     */
+    public static void pullFile(Dadb adb, Duration timeout, File destination, String remotePath,
+                                int legacyFrameLimit, TransferObserver observer) throws IOException {
+        LegacySync.frameLimit(4096, legacyFrameLimit);
+        Objects.requireNonNull(observer, "observer");
+        Objects.requireNonNull(destination, "destination");
+        if (remotePath == null || remotePath.trim().isEmpty() || !isPrintableAscii(remotePath))
+            throw new IllegalArgumentException("pull requires a non-blank printable ASCII path");
+        runWithTimeout(adb, timeout, connection -> {
+            observer.progress("INDEPENDENT_PULL", 0);
+            try (Sink sink = Okio.sink(destination)) {
+                if (connection instanceof LegacyDadb client && client.pacedPush) {
+                    client.pullLegacy(sink, remotePath, legacyFrameLimit,
+                            n -> observer.progress("INDEPENDENT_PULL", n));
+                } else {
+                    connection.pull(sink, remotePath);
+                }
+            }
+            return null;
         });
     }
 
@@ -504,12 +545,17 @@ public final class LegacyAdb {
 
         private void pushLegacy(okio.Source source, String path, int mode, long modifiedMs,
                                 int requestedFrame) throws IOException {
+            pushLegacy(source, path, mode, modifiedMs, requestedFrame, n -> {});
+        }
+
+        private void pushLegacy(okio.Source source, String path, int mode, long modifiedMs,
+                                int requestedFrame, LegacySync.Progress progress) throws IOException {
             int frame = LegacySync.frameLimit(maxPayloadSize, requestedFrame);
             PacedStream stream = null;
             boolean success = false;
             try {
                 stream = openLegacySync(frame);
-                LegacySync.send(source, stream.getSink(), stream.getSource(), path, mode, modifiedMs, frame);
+                LegacySync.send(source, stream.getSink(), stream.getSource(), path, mode, modifiedMs, frame, progress);
                 stream.getSink().writeUtf8("QUIT").writeIntLe(0).flush();
                 success = true;
             } finally {
@@ -522,12 +568,16 @@ public final class LegacyAdb {
         }
 
         private void pullLegacy(okio.Sink sink, String path, int requestedFrame) throws IOException {
+            pullLegacy(sink, path, requestedFrame, n -> {});
+        }
+
+        private void pullLegacy(okio.Sink sink, String path, int requestedFrame, LegacySync.Progress progress) throws IOException {
             int frame = LegacySync.frameLimit(maxPayloadSize, requestedFrame);
             PacedStream stream = null;
             boolean success = false;
             try {
                 stream = openLegacySync(frame);
-                LegacySync.receive(sink, stream.getSink(), stream.getSource(), path, frame);
+                LegacySync.receive(sink, stream.getSink(), stream.getSource(), path, frame, progress);
                 stream.getSink().writeUtf8("QUIT").writeIntLe(0).flush();
                 success = true;
             } finally {
