@@ -55,7 +55,10 @@ public final class LinkResilience {
             accepted = true;
             return adb;
         } finally {
-            if (!accepted) adb.close();
+            if (!accepted) {
+                try { adb.close(); }
+                catch (Exception ignored) { /* preserve the original validation failure */ }
+            }
         }
     }
 
