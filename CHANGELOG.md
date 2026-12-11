@@ -5,6 +5,7 @@
 - Added optional operation deadlines and interruption handling that closes the ADB connection.
 - Added shell results with an explicit unknown exit status for classic shell.
 - Enabled acknowledged pushes on feature-advertising devices with small transport buffers.
+- Added timed Android device information and streaming SHA-256 verification for uploaded files.
 
 - Extracted the legacy-device compatibility behavior into a separate Java adapter.
 - Replaced Android-specific logging with standard Java logging.

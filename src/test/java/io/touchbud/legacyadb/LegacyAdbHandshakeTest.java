@@ -5,6 +5,7 @@ import dadb.Dadb;
 import okio.Buffer;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -20,6 +21,8 @@ import java.net.SocketTimeoutException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.FutureTask;
@@ -99,6 +102,112 @@ class LegacyAdbHandshakeTest {
                 peer.get(3, TimeUnit.SECONDS);
             }
         }
+    }
+
+    @Test
+    @Timeout(12)
+    void reportsOnlySupportedDevicePropertiesOnClassicShell() throws Exception {
+        try (ServerSocket server = new ServerSocket(0, 1, InetAddress.getLoopbackAddress())) {
+            FutureTask<Void> peer = runPeer(server, socket -> {
+                Message open = acceptService(socket, "shell:getprop\0", "device::\0");
+                InputStream in = socket.getInputStream();
+                OutputStream out = socket.getOutputStream();
+                send(out, OKAY, 1, open.arg0, new byte[0]);
+                send(out, WRTE, 1, open.arg0, bytes("[ro.product.manufacturer]: [Fixture Vendor]\r\n"
+                        + "[ro.product.model]: [Legacy Box]\r\n[ro.build.version.release]: [4.4.2]\r\n"
+                        + "[ro.build.version.sdk]: [19]\r\n[ro.serialno]: [unrelated]\r\n"));
+                assertEquals(OKAY, read(in).command);
+                send(out, CLSE, 1, open.arg0, new byte[0]);
+                try { read(in); } catch (EOFException expected) { }
+            });
+            try (Dadb adb = LegacyAdb.create(server.getInetAddress().getHostAddress(), server.getLocalPort(), null)) {
+                LegacyAdb.DeviceInfo info = LegacyAdb.deviceInfo(adb, Duration.ofSeconds(2));
+                assertEquals("Fixture Vendor", info.manufacturer());
+                assertEquals("Legacy Box", info.model());
+                assertEquals("4.4.2", info.release());
+                assertEquals(19, info.sdk().orElseThrow());
+                assertEquals("", info.abi());
+            }
+            peer.get(3, TimeUnit.SECONDS);
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    @Timeout(12)
+    void verifiesUploadedBytesThroughLegacySync(boolean matches, @TempDir Path temp) throws Exception {
+        byte[] sent = bytes("transfer fixture");
+        byte[] received = matches ? sent : bytes("changed fixture!");
+        assertEquals(sent.length, received.length);
+        Path file = Files.write(temp.resolve("fixture.txt"), sent);
+        String path = "/data/local/tmp/fixture.txt";
+        try (ServerSocket server = new ServerSocket(0, 1, InetAddress.getLoopbackAddress())) {
+            FutureTask<Void> peer = runPeer(server, socket -> {
+                InputStream in = socket.getInputStream();
+                OutputStream out = socket.getOutputStream();
+                Message push = acceptService(socket, "sync:\0", "device::\0");
+                send(out, OKAY, 1, push.arg0, new byte[0]);
+                Buffer request = new Buffer();
+                String destination = path + ",420";
+                int requestSize = 24 + destination.length() + sent.length;
+                while (request.size() < requestSize) {
+                    Message packet = read(in);
+                    assertEquals(WRTE, packet.command);
+                    request.write(packet.payload);
+                    send(out, OKAY, 1, push.arg0, new byte[0]);
+                }
+                assertEquals("SEND", request.readUtf8(4));
+                assertEquals(destination, request.readUtf8(request.readIntLe()));
+                assertEquals("DATA", request.readUtf8(4));
+                assertArrayEquals(sent, request.readByteArray(request.readIntLe()));
+                assertEquals("DONE", request.readUtf8(4));
+                request.readIntLe();
+                assertTrue(request.exhausted());
+                send(out, WRTE, 1, push.arg0, bytes("OKAY\0\0\0\0"));
+                assertEquals(OKAY, read(in).command);
+                finishSync(in, out, push.arg0, 1);
+
+                Message pull = read(in);
+                assertEquals(OPEN, pull.command);
+                assertEquals("sync:\0", new String(pull.payload, StandardCharsets.UTF_8));
+                send(out, OKAY, 2, pull.arg0, new byte[0]);
+                Buffer getRequest = new Buffer();
+                while (getRequest.size() < 8 + path.length()) {
+                    Message get = read(in);
+                    assertEquals(WRTE, get.command);
+                    getRequest.write(get.payload);
+                    send(out, OKAY, 2, pull.arg0, new byte[0]);
+                }
+                assertEquals("RECV", getRequest.readUtf8(4));
+                assertEquals(path, getRequest.readUtf8(getRequest.readIntLe()));
+                byte[] response = new Buffer().writeUtf8("DATA").writeIntLe(received.length)
+                        .write(received).writeUtf8("DONE").writeIntLe(0).readByteArray();
+                send(out, WRTE, 2, pull.arg0, response);
+                assertEquals(OKAY, read(in).command);
+                finishSync(in, out, pull.arg0, 2);
+            });
+            try (Dadb adb = LegacyAdb.create(server.getInetAddress().getHostAddress(), server.getLocalPort(), null)) {
+                Duration timeout = Duration.ofSeconds(4);
+                if (matches) {
+                    String expected = okio.ByteString.of(sent).sha256().hex();
+                    assertEquals(expected, LegacyAdb.pushVerified(adb, timeout, file.toFile(), path, 0644, 0));
+                } else {
+                    IOException error = assertThrows(IOException.class,
+                            () -> LegacyAdb.pushVerified(adb, timeout, file.toFile(), path, 0644, 0));
+                    assertEquals("Uploaded file did not match its SHA-256 on read-back", error.getMessage());
+                }
+                peer.get(3, TimeUnit.SECONDS);
+            }
+        }
+    }
+
+    private static void finishSync(InputStream in, OutputStream out, int localId, int remoteId) throws IOException {
+        Message quit = read(in);
+        assertEquals(WRTE, quit.command);
+        assertArrayEquals(bytes("QUIT\0\0\0\0"), quit.payload);
+        send(out, OKAY, remoteId, localId, new byte[0]);
+        assertEquals(CLSE, read(in).command);
+        send(out, CLSE, remoteId, localId, new byte[0]);
     }
 
     @Test

@@ -93,6 +93,31 @@ abort an in-flight operation by closing the TCP connection. Open a new
 connection for subsequent work, and check the remote result before retrying
 writes. Local I/O supplied by a callback must cooperate with interruption.
 
+### Device information and verified uploads
+
+```java
+try (Dadb adb = LegacyAdb.create(host, port, key)) {
+    var info = LegacyAdb.deviceInfo(adb, java.time.Duration.ofSeconds(5));
+    System.out.println(info.model() + " / Android " + info.release());
+
+    String sha256 = LegacyAdb.pushVerified(adb, java.time.Duration.ofSeconds(30),
+            new File("hello.txt"), "/data/local/tmp/legacy-adb-test.txt", 0644,
+            System.currentTimeMillis());
+    System.out.println(sha256);
+}
+```
+
+`deviceInfo` returns the manufacturer, model, Android release, optional SDK
+level and ABI reported by `getprop`. Older firmware can omit fields. The
+adapter does not collect the serial number in this result.
+
+`pushVerified` verifies the transferred bytes by reading them back over ADB
+and comparing both SHA-256 digests. The same deadline covers both directions.
+The read-back is streamed and requires read access to the remote file. Reserve
+time for the additional transfer. Use printable ASCII for the remote path
+because the pinned dadb version sends path lengths as character counts.
+An interrupted or failed verification can leave the destination changed.
+
 ## Compatibility and limitations
 
 - **Client**: Java/JVM 17; Android integration requires a compatible build toolchain and support for dadb's Java library APIs. For Android host versions lacking `java.util.Base64`, configure core-library desugaring and test the actual runtime; the host and target requirements are distinct.
@@ -105,7 +130,7 @@ writes. Local I/O supplied by a callback must cooperate with interruption.
 
 ## Tests
 
-`scripts/test-core.sh` exercises feature parsing, classic shell output, packet size validation, exact packet contents, acknowledgement failure and transport failure. `mvn verify` adds a dadb ABI compatibility test and loopback fixtures for handshake, classic shell, a stalled shell deadline and cancellation during a file transfer.
+`scripts/test-core.sh` exercises feature parsing, classic shell output, packet size validation, exact packet contents, acknowledgement failure and transport failure. `mvn verify` adds a dadb ABI compatibility test and loopback fixtures for handshake, classic shell, a stalled shell deadline, cancellation during a file transfer, device information and SHA-256 read-back verification.
 
 Before publishing a release, verify on authorized devices from multiple vendors, starting with Android 4.4, Android 6 and a modern Android version. Record the firmware, transport and individual operations that passed. See [RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md).
 

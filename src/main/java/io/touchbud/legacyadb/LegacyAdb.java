@@ -13,7 +13,9 @@ import java.net.Socket;
 import java.net.SocketTimeoutException;
 import java.nio.charset.Charset;
 import java.time.Duration;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.OptionalInt;
 import java.util.Set;
@@ -22,6 +24,7 @@ import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.regex.Pattern;
 
 import dadb.AdbConnection;
 import dadb.AdbKeyPair;
@@ -40,6 +43,9 @@ import dadb.Dadb;
 import okio.Buffer;
 import okio.BufferedSink;
 import okio.BufferedSource;
+import okio.ByteString;
+import okio.HashingSink;
+import okio.HashingSource;
 import okio.Okio;
 import okio.Sink;
 import okio.Timeout;
@@ -60,6 +66,7 @@ public final class LegacyAdb {
     private static final int HANDSHAKE_TIMEOUT_MS = 15000;
 
     private static final Charset UTF_8 = Charset.forName("UTF-8");
+    private static final Pattern GETPROP_LINE = Pattern.compile("^\\[([^\\]]+)]\\s*:\\s*\\[(.*)]$");
 
     private static final Logger LOG = Logger.getLogger(LegacyAdb.class.getName());
 
@@ -119,6 +126,66 @@ public final class LegacyAdb {
                 ? OptionalInt.of(response.getExitCode() & 0xff)
                 : OptionalInt.empty();
         return new ShellResult(response.getOutput(), response.getErrorOutput(), exitCode);
+    }
+
+    /** Android properties reported by the device. Missing text fields are empty. */
+    public record DeviceInfo(String manufacturer, String model, String release, OptionalInt sdk, String abi) { }
+
+    /** Read standard Android properties with the same deadline on classic shell and shell v2. */
+    public static DeviceInfo deviceInfo(Dadb adb, Duration timeout) throws IOException {
+        return runWithTimeout(adb, timeout, connection -> {
+            ShellResult result = shellResult(connection, "getprop");
+            if (result.exitCode().orElse(0) != 0) throw new IOException("Android getprop failed");
+            Map<String, String> properties = new HashMap<>();
+            result.output().lines().forEach(line -> {
+                var match = GETPROP_LINE.matcher(line);
+                if (match.matches()) properties.put(match.group(1), match.group(2).trim());
+            });
+            String manufacturer = properties.getOrDefault("ro.product.manufacturer", "");
+            String model = properties.getOrDefault("ro.product.model", "");
+            String release = properties.getOrDefault("ro.build.version.release", "");
+            String abi = properties.getOrDefault("ro.product.cpu.abi", "");
+            OptionalInt sdk = OptionalInt.empty();
+            try {
+                int value = Integer.parseInt(properties.getOrDefault("ro.build.version.sdk", ""));
+                if (value > 0) sdk = OptionalInt.of(value);
+            } catch (NumberFormatException ignored) {
+                // Recovery and older firmware may omit the SDK number.
+            }
+            if (manufacturer.isEmpty() && model.isEmpty() && release.isEmpty() && abi.isEmpty() && sdk.isEmpty()) {
+                throw new IOException("The device did not report standard Android properties");
+            }
+            return new DeviceInfo(manufacturer, model, release, sdk, abi);
+        });
+    }
+
+    /**
+     * Push a file and verify its SHA-256 by streaming it back from the device
+     * under the same deadline. Returns the verified digest in hexadecimal.
+     * The destination must be readable. A failed verification can leave the destination changed.
+     */
+    public static String pushVerified(Dadb adb, Duration timeout, File source, String remotePath,
+                                      int mode, long lastModifiedMs) throws IOException {
+        Objects.requireNonNull(source, "source");
+        Objects.requireNonNull(remotePath, "remotePath");
+        // dadb 1.2.7 writes path lengths as character counts before sending UTF-8 bytes.
+        if (remotePath.isBlank() || !remotePath.chars().allMatch(c -> c >= 32 && c <= 126)) {
+            throw new IllegalArgumentException("verified transfer requires a non-blank printable ASCII path");
+        }
+        return runWithTimeout(adb, timeout, connection -> {
+            ByteString sent;
+            try (HashingSource hashing = HashingSource.sha256(Okio.source(source))) {
+                connection.push(hashing, remotePath, mode, lastModifiedMs);
+                sent = hashing.hash();
+            }
+            try (HashingSink hashing = HashingSink.sha256(Okio.blackhole())) {
+                connection.pull(hashing, remotePath);
+                if (!sent.equals(hashing.hash())) {
+                    throw new IOException("Uploaded file did not match its SHA-256 on read-back");
+                }
+            }
+            return sent.hex();
+        });
     }
 
     /**
