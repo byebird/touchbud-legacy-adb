@@ -63,4 +63,4 @@ Apache License 2.0 · [LICENSE](LICENSE) · [NOTICE](NOTICE)
 
 Touchbud / Feedex Ltd. · Balázs Szaradics MSc. · [touchbud.com](https://touchbud.com)
 
-[Instabil hálózatok kezelése – kísérleti API-k és fejlesztési terv](https://github.com/byebird/touchbud-legacy-adb/blob/experiment/android6-framed-sync/docs/UNSTABLE_NETWORKS.md) – adaptív határidő, újracsatlakozás, hálózatmérés és bevizsgált csomagprofil; a folytatható feltöltés még tervezett.
+[Instabil hálózatok kezelése – kísérleti API-k és fejlesztési terv](https://github.com/byebird/touchbud-legacy-adb/blob/experiment/android6-framed-sync/docs/UNSTABLE_NETWORKS.md) – adaptív határidő, újracsatlakozás, hálózatmérés és bevizsgált csomagprofil; a folytatható feltöltés kísérleti vezérlőrétege és JVM referencia-végpontja elkészült; az Android/RemoteDroid integráció és a fizikai tesztelés hátravan.
