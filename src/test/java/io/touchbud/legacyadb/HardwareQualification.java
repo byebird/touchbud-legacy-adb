@@ -20,17 +20,19 @@ public final class HardwareQualification {
     private final boolean allowOffer;
     private final String expectedModel;
     private final PrintWriter report;
+    private final int frameLimit;
     private int failures;
     private int passes;
 
     private HardwareQualification(String host, int port, AdbKeyPair key, boolean allowOffer,
-                                  String expectedModel, PrintWriter report) {
+                                  String expectedModel, PrintWriter report, int frameLimit) {
         this.host = host;
         this.port = port;
         this.key = key;
         this.allowOffer = allowOffer;
         this.expectedModel = expectedModel;
         this.report = report;
+        this.frameLimit = frameLimit;
     }
 
     private Dadb connect(boolean offer) throws IOException {
@@ -110,12 +112,15 @@ public final class HardwareQualification {
             payload(source, mib);
             String expected = sha(source);
             try (Dadb adb = connect(false)) {
+                require(shell(adb, "getprop ro.product.model").equalsIgnoreCase(expectedModel));
                 // Refuse to overwrite any existing path, even though a UUID collision is unlikely.
                 require(shell(adb, "if [ -e " + remote + " ]; then echo EXISTS; else echo FREE; fi").equals("FREE"));
                 createdByTest = true;
+                System.out.printf("[TRANSFER] %d MiB: push and streamed SHA-256 verification; legacy frame limit %d bytes; deadline 10 min%n", mib, frameLimit);
                 String digest = LegacyAdb.pushVerified(adb, Duration.ofMinutes(10),
-                        source.toFile(), remote, 0600, System.currentTimeMillis());
+                        source.toFile(), remote, 0600, System.currentTimeMillis(), frameLimit);
                 require(expected.equalsIgnoreCase(digest));
+                System.out.printf("[TRANSFER] %d MiB: verified push passed; independent pull (default frame profile), deadline 10 min%n", mib);
                 File destination = returned.toFile();
                 LegacyAdb.runWithTimeout(adb, Duration.ofMinutes(10), c -> {
                     c.pull(destination, remote);
@@ -123,6 +128,7 @@ public final class HardwareQualification {
                 });
                 require(Files.size(source) == Files.size(returned));
                 require(expected.equals(sha(returned)));
+                System.out.printf("[TRANSFER] %d MiB: independent SHA-256 matched; cleanup next%n", mib);
             }
         } catch (Exception | AssertionError e) {
             primary = e;
@@ -132,6 +138,7 @@ public final class HardwareQualification {
             Exception cleanup = null;
             try {
                 if (createdByTest) try (Dadb adb = connect(false)) {
+                    require(shell(adb, "getprop ro.product.model").equalsIgnoreCase(expectedModel));
                     require(shell(adb, "rm -f " + remote + " && if [ -e " + remote
                             + " ]; then echo PRESENT; else echo CLEAN; fi").equals("CLEAN"));
                 }
@@ -224,8 +231,16 @@ public final class HardwareQualification {
                     require(shell(adb, "echo LEGACY_ADB_OK").equals("LEGACY_ADB_OK"));
                 }
             });
-            for (int size : sizes) test("Verified push / independent pull / SHA-256 / cleanup (" + size + " MiB)",
-                    () -> transfer(size));
+            boolean transfersOk = true;
+            for (int size : sizes) {
+                if (!test("Verified push / independent pull / SHA-256 / cleanup (" + size + " MiB)", () -> transfer(size))) {
+                    transfersOk = false;
+                    System.out.println("[STOP] Transfer failed; remaining hardware checks skipped. Review cleanup and device health before retrying.");
+                    report.println("\nRemaining hardware checks skipped after transfer failure.\n");
+                    break;
+                }
+            }
+            if (transfersOk) {
             boolean sleep = test("Sleep command preflight", () -> {
                 try (Dadb adb = connect(false)) {
                     require(shell(adb, "sleep 1 && echo SLEEP_OK").equals("SLEEP_OK"));
@@ -245,6 +260,7 @@ public final class HardwareQualification {
                     }
                 }
             });
+            }
         }
         report.println();
         if (info.get() != null) {
@@ -261,7 +277,7 @@ public final class HardwareQualification {
             }
         }
         report.println("Result: " + (failures == 0 && ready ? "PASS" : "FAIL")
-                + " (" + passes + " passed, " + failures + " failed; dependent tests omitted after preflight failure)");
+                + " (" + passes + " passed, " + failures + " failed; dependent tests omitted after preflight or transfer failure)");
         report.flush();
         return failures == 0 && ready ? 0 : 1;
     }
@@ -274,8 +290,8 @@ public final class HardwareQualification {
 
     public static void main(String[] args) throws Exception {
         // All input is explicit. No network scan, root, installation or device configuration changes.
-        if (args.length != 10) throw new IllegalArgumentException(
-                "host port keyDirectory expectedModel allowOffer generateKey sizesMiB iterations commit reportPath");
+        if (args.length != 10 && args.length != 11) throw new IllegalArgumentException(
+                "host port keyDirectory expectedModel allowOffer generateKey sizesMiB iterations commit reportPath [legacyFrameLimit]");
         String host = args[0];
         int port = Integer.parseInt(args[1]);
         if (port < 1 || port > 65535) throw new IllegalArgumentException("Invalid port");
@@ -288,6 +304,8 @@ public final class HardwareQualification {
         if (sizes.length == 0 || sizes.length > 10 || Arrays.stream(sizes).anyMatch(n -> n < 1 || n > 50)
                 || iterations < 1 || iterations > 1000 || !args[8].matches("[0-9a-f]{40,64}"))
             throw new IllegalArgumentException("Invalid qualification configuration");
+        int frameLimit = args.length == 11 ? Integer.parseInt(args[10]) : LegacySync.DEFAULT_FRAME;
+        LegacySync.frameLimit(4096, frameLimit);
         Path reportPath = Path.of(args[9]);
         Files.createDirectories(reportPath.toAbsolutePath().getParent());
         int status = 1;
@@ -298,6 +316,7 @@ public final class HardwareQualification {
             report.println("UTC: " + Instant.now());
             report.println("Source commit: " + args[8]);
             report.println("Transport: direct TCP using LegacyAdb (not adb CLI)");
+            report.println("Verified push legacy frame limit: " + frameLimit + " bytes; independent pull default: " + LegacySync.DEFAULT_FRAME + " bytes");
             report.println();
             try {
                 if (!Files.exists(priv) && !Files.exists(pub) && generate) {
@@ -307,7 +326,7 @@ public final class HardwareQualification {
                 if (!Files.isRegularFile(priv) || !Files.isRegularFile(pub))
                     throw new IOException("An authorized dadb key pair is required");
                 AdbKeyPair key = LocalAdbKeyLoader.read(priv, pub);
-                status = new HardwareQualification(host, port, key, offer, args[3], report).run(sizes, iterations);
+                status = new HardwareQualification(host, port, key, offer, args[3], report, frameLimit).run(sizes, iterations);
             } catch (Exception e) {
                 report.println("Result: FAIL (setup: " + e.getClass().getSimpleName() + ")");
                 System.err.println("Setup failed: " + e.getClass().getSimpleName()
