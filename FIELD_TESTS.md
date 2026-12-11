@@ -139,3 +139,8 @@ The public implementation retains the core compatibility mechanisms but extends 
 | Legacy and modern target regression matrix | Modern target PASS; embedded legacy target checks recorded; independent legacy qualification pending |
 
 See [RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md) for remaining gates. Public reports omit customer identifiers, network addresses, device IDs, credentials and private repository links.
+
+
+## Experimental results update — 2026-12-11
+
+See the [full experimental field notes](https://github.com/byebird/touchbud-legacy-adb/blob/experiment/android6-framed-sync/FIELD_TESTS.md) for precise source revisions, hardware results and limitations. The experimental desktop KitKat adapter passed 9/9 selected physical checks in separate 1 MiB and 10 MiB runs. The 4096-byte profile 1 MiB check took 78.082 s (previous 1024-byte run: 129.297 s); the 10 MiB check took 725.385 s including verified push, streamed SHA-256, independent pull and cleanup. The 10 MiB source `3e7decc` passed 27/27 automated tests. Android 6.0.1 experimental loopback passed 11/11, including 50 MiB; Android 13 earlier desktop source passed 11/11. These are different builds, not a single release qualification. The attempted 50 MiB KitKat run did not start because TCP preflight failed. Standalone API 19 host authorization, exact-candidate modern regression and 50 MiB KitKat qualification remain open. No new release or APK is claimed.
