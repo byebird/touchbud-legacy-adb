@@ -306,7 +306,7 @@ public final class HardwareQualification {
                 }
                 if (!Files.isRegularFile(priv) || !Files.isRegularFile(pub))
                     throw new IOException("An authorized dadb key pair is required");
-                AdbKeyPair key = AdbKeyPair.Companion.read(priv.toFile(), pub.toFile());
+                AdbKeyPair key = LocalAdbKeyLoader.read(priv, pub);
                 status = new HardwareQualification(host, port, key, offer, args[3], report).run(sizes, iterations);
             } catch (Exception e) {
                 report.println("Result: FAIL (setup: " + e.getClass().getSimpleName() + ")");
