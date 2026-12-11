@@ -5,6 +5,8 @@ import dadb.Dadb;
 import okio.Buffer;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.EOFException;
 import java.io.IOException;
@@ -34,15 +36,16 @@ class LegacyAdbHandshakeTest {
     private static final int CLSE = command("CLSE");
     private static final int AUTH = command("AUTH");
 
-    @Test
+    @ParameterizedTest
+    @ValueSource(strings = {"device::ro.product.model=fixture;", "device::features=stat_v2", "recovery::"})
     @Timeout(12)
-    void absentFeaturesAndClassicShell() throws Exception {
+    void classicShellDoesNotClaimSuccess(String banner) throws Exception {
         try (ServerSocket server = new ServerSocket(0, 1, InetAddress.getLoopbackAddress())) {
             FutureTask<Void> peer = runPeer(server, socket -> {
                 InputStream in = socket.getInputStream();
                 OutputStream out = socket.getOutputStream();
                 assertEquals(CNXN, read(in).command);
-                send(out, CNXN, 0x01000000, 4096, bytes("device::ro.product.model=fixture;\0"));
+                send(out, CNXN, 0x01000000, 4096, bytes(banner + "\0"));
                 Message open = read(in);
                 assertEquals(OPEN, open.command);
                 assertEquals("shell:echo hello\0", new String(open.payload, StandardCharsets.UTF_8));
@@ -62,10 +65,39 @@ class LegacyAdbHandshakeTest {
                 assertFalse(adb.supportsFeature("shell_v2"));
                 assertThrows(IOException.class, () -> LegacyAdb.runWithTimeout(
                         adb, Duration.ofSeconds(2), connection -> connection.openShell("echo hello")));
-                assertEquals("hello\n", LegacyAdb.runWithTimeout(
-                        adb, Duration.ofSeconds(2), connection -> connection.shell("echo hello")).getOutput());
+                LegacyAdb.ShellResult result = LegacyAdb.runWithTimeout(
+                        adb, Duration.ofSeconds(2), connection -> LegacyAdb.shellResult(connection, "echo hello"));
+                assertEquals("hello\n", result.output());
+                assertTrue(result.exitCode().isEmpty());
+                assertEquals("", result.errorOutput());
             }
             peer.get(5, TimeUnit.SECONDS);
+        }
+    }
+
+    @Test
+    @Timeout(12)
+    void shellV2PreservesSeparateOutputAndUnsignedExitCode() throws Exception {
+        try (ServerSocket server = new ServerSocket(0, 1, InetAddress.getLoopbackAddress())) {
+            FutureTask<Void> peer = runPeer(server, socket -> {
+                Message open = acceptService(socket, "shell,v2,raw:fixture\0", "device::features=shell_v2\0");
+                InputStream in = socket.getInputStream();
+                OutputStream out = socket.getOutputStream();
+                send(out, OKAY, 1, open.arg0, new byte[0]);
+                send(out, WRTE, 1, open.arg0, new byte[] {1, 1, 0, 0, 0, 'o',
+                        2, 1, 0, 0, 0, 'e', 3, 1, 0, 0, 0, (byte) 200});
+                assertEquals(OKAY, read(in).command);
+                assertEquals(CLSE, read(in).command);
+                send(out, CLSE, 1, open.arg0, new byte[0]);
+            });
+            try (Dadb adb = LegacyAdb.create(server.getInetAddress().getHostAddress(), server.getLocalPort(), null)) {
+                LegacyAdb.ShellResult result = LegacyAdb.runWithTimeout(
+                        adb, Duration.ofSeconds(2), connection -> LegacyAdb.shellResult(connection, "fixture"));
+                assertEquals("o", result.output());
+                assertEquals("e", result.errorOutput());
+                assertEquals(200, result.exitCode().orElseThrow());
+                peer.get(3, TimeUnit.SECONDS);
+            }
         }
     }
 
@@ -74,7 +106,7 @@ class LegacyAdbHandshakeTest {
     void shellDeadlineClosesStalledConnection() throws Exception {
         try (ServerSocket server = new ServerSocket(0, 1, InetAddress.getLoopbackAddress())) {
             FutureTask<Void> peer = runPeer(server, socket -> {
-                Message open = acceptService(socket, "shell:echo hello\0");
+                Message open = acceptService(socket, "shell:echo hello\0", "device::\0");
                 send(socket.getOutputStream(), OKAY, 1, open.arg0, new byte[0]);
                 assertEquals(-1, socket.getInputStream().read());
             });
@@ -94,9 +126,11 @@ class LegacyAdbHandshakeTest {
         CountDownLatch packetReceived = new CountDownLatch(1);
         try (ServerSocket server = new ServerSocket(0, 1, InetAddress.getLoopbackAddress())) {
             FutureTask<Void> peer = runPeer(server, socket -> {
-                Message open = acceptService(socket, "sync:\0");
+                Message open = acceptService(socket, "sync:\0", "device::features=stat_v2\0");
                 send(socket.getOutputStream(), OKAY, 1, open.arg0, new byte[0]);
-                assertEquals(WRTE, read(socket.getInputStream()).command);
+                Message packet = read(socket.getInputStream());
+                assertEquals(WRTE, packet.command);
+                assertTrue(packet.payload.length <= 4096);
                 packetReceived.countDown();
                 assertEquals(-1, socket.getInputStream().read());
             });
@@ -127,10 +161,10 @@ class LegacyAdbHandshakeTest {
         }
     }
 
-    private static Message acceptService(Socket socket, String destination) throws IOException {
+    private static Message acceptService(Socket socket, String destination, String banner) throws IOException {
         InputStream in = socket.getInputStream();
         assertEquals(CNXN, read(in).command);
-        send(socket.getOutputStream(), CNXN, 0x01000000, 4096, bytes("device::\0"));
+        send(socket.getOutputStream(), CNXN, 0x01000000, 4096, bytes(banner));
         Message open = read(in);
         assertEquals(OPEN, open.command);
         assertEquals(destination, new String(open.payload, StandardCharsets.UTF_8));

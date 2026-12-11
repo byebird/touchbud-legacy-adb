@@ -11,6 +11,7 @@
 - [ ] Push a small and multi-megabyte non-sensitive file over the legacy path; compare a read-back checksum.
 - [ ] Simulate a disconnect during transfer; verify no extra packets follow a failed acknowledgement.
 - [ ] Verify no regression on a modern Android target.
+- [ ] Record tested vendor, model, Android and firmware versions, ADB transport, authentication behavior, shell capabilities and push/pull results. Cover more than one vendor and device type.
 - [ ] Run dependency and secret scans; document and resolve material findings.
 - [ ] Enable GitHub private vulnerability reporting, publish a versioned source release, and link CI.
 - [ ] Optional: register namespace ownership and publish signed sources and documentation to Maven Central after verification.

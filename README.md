@@ -1,6 +1,6 @@
-# Touchbud Legacy ADB
+# Legacy ADB for Java
 
-A small Java compatibility adapter for authorized ADB-over-TCP connections to older Android devices. Some embedded Android 4.x and 6.x devices still provide useful services but speak an earlier version of the ADB protocol. This adapter lets Java applications retain support for such devices without requiring a local ADB server or replacing their operating system.
+A vendor-independent Java compatibility adapter for authorized ADB-over-TCP connections. It is intended for phones, tablets, TV boxes and embedded Android devices that expose compatible ADB services. Java applications can use it without running a local ADB server or replacing the device operating system.
 
 **Status:** 0.1.0 development snapshot. The implementation is derived from a field-tested adapter in a maintained device-management application. The extracted library itself is not yet a verified hardware-tested release. GitHub Actions has verified the Maven build on Java 17, including the dadb ABI and loopback tests, and all ten dependency-free protocol regression checks. Physical-device retesting remains a release gate.
 
@@ -10,7 +10,7 @@ A small Java compatibility adapter for authorized ADB-over-TCP connections to ol
 | --- | --- |
 | Early daemons omit the `features=` field in the connection banner | Accepts the connection and treats feature negotiation as absent. |
 | Devices without `shell_v2` do not recognize the newer shell service | Uses the classic `shell:` request for single commands. |
-| Early daemons advertise a small maximum payload (often 4 KiB) | Sends legacy file transfers one packet at a time, waiting for each acknowledgement. |
+| Early daemons advertise a small maximum payload (often 4 KiB) | Waits for each file-transfer acknowledgement, even when the daemon advertises optional features. |
 | A sync stream closes or refuses an acknowledgement | Aborts the transfer instead of continuing to send data. |
 | An incompatible dadb version lacks required internal symbols | Rejects legacy file transfers explicitly instead of silently disabling pacing. |
 
@@ -57,7 +57,8 @@ import java.io.File;
 class Example {
     static void run(String host, int port, AdbKeyPair key) throws Exception {
         try (Dadb adb = LegacyAdb.create(host, port, key)) {
-            System.out.println(adb.shell("getprop ro.build.version.release").getOutput());
+            var result = LegacyAdb.shellResult(adb, "getprop ro.build.version.release");
+            System.out.println(result.output());
             // Use an explicitly authorized test device and a controlled file.
             adb.push(new File("hello.txt"), "/data/local/tmp/legacy-adb-test.txt", 0644,
                      System.currentTimeMillis());
@@ -75,8 +76,8 @@ Use the timed API around a complete operation after connecting:
 ```java
 try (Dadb adb = LegacyAdb.create(host, port, key)) {
     var response = LegacyAdb.runWithTimeout(adb, java.time.Duration.ofSeconds(10),
-            connection -> connection.shell("getprop ro.build.version.release"));
-    System.out.println(response.getOutput());
+            connection -> LegacyAdb.shellResult(connection, "getprop ro.build.version.release"));
+    System.out.println(response.output());
 }
 ```
 
@@ -95,8 +96,8 @@ writes. Local I/O supplied by a callback must cooperate with interruption.
 ## Compatibility and limitations
 
 - **Client**: Java/JVM 17; Android integration requires a compatible build toolchain and support for dadb's Java library APIs. For Android host versions lacking `java.util.Base64`, configure core-library desugaring and test the actual runtime; the host and target requirements are distinct.
-- **Target**: Android 4.x and newer over authorized, classic TCP ADB; actual support varies with device vendor, firmware and network.
-- **Classic shell:** the legacy protocol does not report an exit status or separate stderr. For compatibility with dadb 1.2.7, `shell()` returns a synthetic exit code of zero; **this does not mean the command succeeded**. Inspect the returned output. Interactive `openShell()` requires shell v2.
+- **Target**: Android devices that expose authorized classic TCP ADB. Capability depends on the daemon and firmware. A USB-only device, a device that exposes only wireless pairing, or a recovery build that exposes only sideload requires a different transport or service.
+- **Shell results:** prefer `LegacyAdb.shellResult()`. Its exit code is empty for classic shell, whose output may include stderr. Shell v2 returns separate output and an exit code from 0 to 255. Interactive `openShell()` requires shell v2. The inherited `Dadb.shell()` API retains its synthetic zero for classic-shell compatibility.
 - **Transfers:** use the public `push()` methods for the paced legacy path. Raw streams and direct `openSync()` are not paced by this adapter. Other dadb methods are delegated; they are not all guaranteed on legacy targets.
 - **Operations:** the initial socket connection and authorization have deadlines. Operations on an established connection have a deadline when run through `runWithTimeout`.
 - This is not a wireless-debugging pairing client, device-discovery scanner, security bypass, firmware flasher or remote-control server. It does not enable TCP ADB, acquire credentials or grant permissions.
@@ -106,7 +107,7 @@ writes. Local I/O supplied by a callback must cooperate with interruption.
 
 `scripts/test-core.sh` exercises feature parsing, classic shell output, packet size validation, exact packet contents, acknowledgement failure and transport failure. `mvn verify` adds a dadb ABI compatibility test and loopback fixtures for handshake, classic shell, a stalled shell deadline and cancellation during a file transfer.
 
-Before publishing a release, verify on authorized Android 4.4, Android 6 and modern Android devices with a non-sensitive test file. See [RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md).
+Before publishing a release, verify on authorized devices from multiple vendors, starting with Android 4.4, Android 6 and a modern Android version. Record the firmware, transport and individual operations that passed. See [RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md).
 
 ## Upstream
 

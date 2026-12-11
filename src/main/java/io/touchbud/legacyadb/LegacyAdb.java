@@ -15,6 +15,7 @@ import java.nio.charset.Charset;
 import java.time.Duration;
 import java.util.List;
 import java.util.Objects;
+import java.util.OptionalInt;
 import java.util.Set;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.FutureTask;
@@ -102,6 +103,22 @@ public final class LegacyAdb {
     @FunctionalInterface
     public interface Operation<T> {
         T run(Dadb adb) throws IOException;
+    }
+
+    /**
+     * For classic shell, output may contain both stdout and stderr, errorOutput is
+     * empty and exitCode is absent. Shell v2 supplies separate streams and a real exit code.
+     */
+    public record ShellResult(String output, String errorOutput, OptionalInt exitCode) { }
+
+    /** Run a command without representing an unavailable exit status as success. */
+    public static ShellResult shellResult(Dadb adb, String command) throws IOException {
+        Objects.requireNonNull(adb, "adb");
+        AdbShellResponse response = adb.shell(command);
+        OptionalInt exitCode = adb.supportsFeature("shell_v2")
+                ? OptionalInt.of(response.getExitCode() & 0xff)
+                : OptionalInt.empty();
+        return new ShellResult(response.getOutput(), response.getErrorOutput(), exitCode);
     }
 
     /**
@@ -251,7 +268,7 @@ public final class LegacyAdb {
 
         private final boolean shellV2;
 
-        private final boolean legacy;
+        private final boolean pacedPush;
 
         private final int version;
         private final int maxPayloadSize;
@@ -264,7 +281,8 @@ public final class LegacyAdb {
             this.maxPayloadSize = maxPayloadSize;
             this.features = features;
             this.shellV2 = features.contains("shell_v2");
-            this.legacy = features.isEmpty();
+            // Some daemons advertise features but still use a small transport buffer.
+            this.pacedPush = features.isEmpty() || maxPayloadSize <= 4096;
         }
 
         private <T> T runWithTimeout(long timeoutNanos, Operation<T> operation) throws IOException {
@@ -346,7 +364,7 @@ public final class LegacyAdb {
 
         @Override public void push(File src, String remotePath, int mode, long lastModifiedMs)
                 throws IOException {
-            if (!legacy) {
+            if (!pacedPush) {
                 Dadb.DefaultImpls.push(this, src, remotePath, mode, lastModifiedMs);
                 return;
             }
@@ -360,7 +378,7 @@ public final class LegacyAdb {
 
         @Override public void push(okio.Source source, String remotePath, int mode, long lastModifiedMs)
                 throws IOException {
-            if (!legacy) {
+            if (!pacedPush) {
                 Dadb.DefaultImpls.push(this, source, remotePath, mode, lastModifiedMs);
                 return;
             }
@@ -442,7 +460,7 @@ public final class LegacyAdb {
             String line = String.format("link: protocol 0x%08x, max payload %d bytes, features %s",
                     version, maxPayloadSize, features.isEmpty() ? "none announced" : features);
 
-            if (legacy) line += BRIDGES == null ? ", paced push UNAVAILABLE" : ", paced push";
+            if (pacedPush) line += BRIDGES == null ? ", paced push UNAVAILABLE" : ", paced push";
             return line;
         }
     }
