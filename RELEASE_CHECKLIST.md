@@ -11,14 +11,18 @@ Status as of 2026-12-11. The repository and Android debug tester previews are pu
 - [x] Physical API 19 installation, Dalvik startup, UI and authorization preflight; authorization not completed.
 - [x] Project attribution and Apache 2.0 LICENSE/NOTICE present.
 
+- [x] Experimental desktop Java adapter on Android 4.4.4 / RK3188: separate 1 and 10 MiB runs, each 9/9 selected checks passed, SHA-256 and cleanup verified.
+- [x] Experimental Android 6.0.1 loopback tester: 11/11 physical checks, including 1/10/50 MiB and 100 sequential shell commands.
+- [x] Experimental 10 MiB KitKat source: 27/27 automated tests and live transfer measurements.
+
 ## Remaining qualification and release gates
 
 - [ ] Confirm rights to release the extracted code and preserve all applicable upstream and third-party notices.
 - [ ] Audit the exact public snapshot and full history for secrets, customer identifiers and private application content; run dependency and secret scans and resolve findings.
-- [ ] Verify independent public adapter handshake and shell against an authorized physical legacy target, including normal authorization and refusal handling.
-- [ ] Complete physical API 19 and API 23 Android host qualification; add a separate authorization preflight and clearer pending/denied/timeout feedback.
-- [ ] Native legacy push and independent read-back SHA-256 at 1/10/50 MiB; source checksum unavailable for the embedded adapter's recorded 3,525,228-byte push. Local disk copy and HTTP transfer results do not satisfy this gate.
-- [ ] Test distinct sequential requests, forced transfer disconnect, timeout, cancellation and reconnection on legacy hardware; confirm cleanup.
+- [ ] Repeat verified legacy handshake and shell on the exact release candidate; complete authorization/refusal coverage. Experimental desktop KitKat handshake and shell already passed.
+- [ ] Complete standalone physical API 19 host qualification and repeat API 23 on release candidate; add a separate authorization preflight and clearer pending/denied/timeout feedback.
+- [ ] Complete 50 MiB KitKat transfer and repeat 1/10/50 MiB on the release candidate; source checksum unavailable for the embedded adapter's recorded 3,525,228-byte push. Local disk copy and HTTP transfer results do not satisfy this gate.
+- [ ] Forced transfer disconnect and exact-release-candidate regression; sequential shell, timeout, cancellation, reconnection and cleanup already passed on experimental KitKat and Android 6.
 - [ ] Repeat modern-target regression against the exact release candidate and record model, firmware, transport and results across additional vendors.
 - [ ] Verify release-candidate provenance, licenses and dependency inventory; confirm private vulnerability reporting is enabled before a stable release.
 - [ ] Optional: namespace ownership and signed source/documentation publication to Maven Central after verification.
