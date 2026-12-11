@@ -169,7 +169,7 @@ public final class LegacyAdb {
         Objects.requireNonNull(source, "source");
         Objects.requireNonNull(remotePath, "remotePath");
         // dadb 1.2.7 writes path lengths as character counts before sending UTF-8 bytes.
-        if (remotePath.trim().isEmpty() || !remotePath.chars().allMatch(c -> c >= 32 && c <= 126)) {
+        if (remotePath.trim().isEmpty() || !isPrintableAscii(remotePath)) {
             throw new IllegalArgumentException("verified transfer requires a non-blank printable ASCII path");
         }
         return runWithTimeout(adb, timeout, connection -> {
@@ -186,6 +186,14 @@ public final class LegacyAdb {
             }
             return sent.hex();
         });
+    }
+
+    private static boolean isPrintableAscii(String text) {
+        for (int i = 0; i < text.length(); i++) {
+            char ch = text.charAt(i);
+            if (ch < 32 || ch > 126) return false;
+        }
+        return true;
     }
 
     /**
