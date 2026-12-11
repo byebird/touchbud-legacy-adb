@@ -67,7 +67,8 @@ public final class HardwareQualification {
 
     private static String safe(String value) {
         // Keep only standard hardware metadata characters, excluding markup and line breaks.
-        return value.replaceAll("[^A-Za-z0-9 ._+()-]", "?").substring(0, Math.min(120, value.length()));
+        String sanitized = value.replaceAll("[^A-Za-z0-9 ._+()-]", "?");
+        return sanitized.substring(0, Math.min(120, sanitized.length()));
     }
 
     private static String shell(Dadb adb, String command) throws IOException {
@@ -99,6 +100,7 @@ public final class HardwareQualification {
     private void transfer(int mib) throws Exception {
         Path source = Files.createTempFile("legacy-adb-source-", ".bin");
         Path returned = null;
+        boolean createdByTest = false;
         String remote = "/data/local/tmp/legacy-adb-qualification-" + UUID.randomUUID() + ".bin";
         try {
             returned = Files.createTempFile("legacy-adb-returned-", ".bin");
@@ -107,6 +109,7 @@ public final class HardwareQualification {
             try (Dadb adb = connect(false)) {
                 // Refuse to overwrite any existing path, even though a UUID collision is unlikely.
                 require(shell(adb, "if [ -e " + remote + " ]; then echo EXISTS; else echo FREE; fi").equals("FREE"));
+                createdByTest = true;
                 String digest = LegacyAdb.pushVerified(adb, Duration.ofMinutes(10),
                         source.toFile(), remote, 0600, System.currentTimeMillis());
                 require(expected.equalsIgnoreCase(digest));
@@ -121,7 +124,7 @@ public final class HardwareQualification {
         } finally {
             // A new connection is required even if the transfer connection timed out.
             try {
-                try (Dadb adb = connect(false)) {
+                if (createdByTest) try (Dadb adb = connect(false)) {
                     require(shell(adb, "rm -f " + remote + " && if [ -e " + remote
                             + " ]; then echo PRESENT; else echo CLEAN; fi").equals("CLEAN"));
                 }
