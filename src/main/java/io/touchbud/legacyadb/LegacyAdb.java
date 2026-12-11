@@ -175,6 +175,15 @@ public final class LegacyAdb {
      */
     public static String pushVerified(Dadb adb, Duration timeout, File source, String remotePath,
                                       int mode, long lastModifiedMs) throws IOException {
+        return pushVerified(adb, timeout, source, remotePath, mode, lastModifiedMs, LegacySync.DEFAULT_FRAME);
+    }
+
+    /** Select a maximum complete SYNC record size on legacy targets only.
+     * Modern transfers continue to use the pinned dadb path.
+     */
+    public static String pushVerified(Dadb adb, Duration timeout, File source, String remotePath,
+                                      int mode, long lastModifiedMs, int legacyFrameLimit) throws IOException {
+        LegacySync.frameLimit(4096, legacyFrameLimit);
         Objects.requireNonNull(source, "source");
         Objects.requireNonNull(remotePath, "remotePath");
         // dadb 1.2.7 writes path lengths as character counts before sending UTF-8 bytes.
@@ -184,11 +193,19 @@ public final class LegacyAdb {
         return runWithTimeout(adb, timeout, connection -> {
             ByteString sent;
             try (HashingSource hashing = HashingSource.sha256(Okio.source(source))) {
-                connection.push(hashing, remotePath, mode, lastModifiedMs);
+                if (connection instanceof LegacyDadb client && client.pacedPush) {
+                    client.pushLegacy(hashing, remotePath, mode, lastModifiedMs, legacyFrameLimit);
+                } else {
+                    connection.push(hashing, remotePath, mode, lastModifiedMs);
+                }
                 sent = hashing.hash();
             }
             try (HashingSink hashing = HashingSink.sha256(Okio.blackhole())) {
-                connection.pull(hashing, remotePath);
+                if (connection instanceof LegacyDadb client && client.pacedPush) {
+                    client.pullLegacy(hashing, remotePath, legacyFrameLimit);
+                } else {
+                    connection.pull(hashing, remotePath);
+                }
                 if (!sent.equals(hashing.hash())) {
                     throw new IOException("Uploaded file did not match its SHA-256 on read-back");
                 }
@@ -465,6 +482,10 @@ public final class LegacyAdb {
                 return;
             }
 
+            pushLegacy(source, remotePath, mode, lastModifiedMs, LegacySync.DEFAULT_FRAME);
+        }
+
+        private PacedStream openLegacySync(int frameLimit) throws IOException {
             if (BRIDGES == null) {
                 throw new IOException("legacy pacing is unavailable; check the pinned dadb version");
             }
@@ -473,22 +494,43 @@ public final class LegacyAdb {
                 closeQuietly(stream);
                 throw new IOException("dadb stream type does not support legacy pacing");
             }
-            AdbSyncStream sync;
             try {
-                sync = new AdbSyncStream(new PacedStream((AdbStreamImpl) stream, maxPayloadSize));
-            } catch (IOException e) {
-
+                return new PacedStream((AdbStreamImpl) stream, frameLimit);
+            } catch (IOException | RuntimeException e) {
                 closeQuietly(stream);
                 throw e;
             }
+        }
+
+        private void pushLegacy(okio.Source source, String path, int mode, long modifiedMs,
+                                int requestedFrame) throws IOException {
+            int frame = LegacySync.frameLimit(maxPayloadSize, requestedFrame);
+            PacedStream stream = null;
+            boolean success = false;
             try {
-                sync.send(source, remotePath, mode, lastModifiedMs);
+                stream = openLegacySync(frame);
+                LegacySync.send(source, stream.getSink(), stream.getSource(), path, mode, modifiedMs, frame);
+                success = true;
             } finally {
-                try {
-                    closeQuietly(sync);
-                } finally {
-                    closeQuietly(stream);
-                }
+                // A failed native SYNC session is not safe to reuse. Never retry
+                // a partially written file automatically and never send QUIT
+                // on a broken transport.
+                if (!success) closeQuietly(socket);
+                closeQuietly(stream);
+            }
+        }
+
+        private void pullLegacy(okio.Sink sink, String path, int requestedFrame) throws IOException {
+            int frame = LegacySync.frameLimit(maxPayloadSize, requestedFrame);
+            PacedStream stream = null;
+            boolean success = false;
+            try {
+                stream = openLegacySync(frame);
+                LegacySync.receive(sink, stream.getSink(), stream.getSource(), path, frame);
+                success = true;
+            } finally {
+                if (!success) closeQuietly(socket);
+                closeQuietly(stream);
             }
         }
 
@@ -501,7 +543,8 @@ public final class LegacyAdb {
         }
 
         @Override public void pull(okio.Sink sink, String remotePath) throws IOException {
-            Dadb.DefaultImpls.pull(this, sink, remotePath);
+            if (pacedPush) pullLegacy(sink, remotePath, LegacySync.DEFAULT_FRAME);
+            else Dadb.DefaultImpls.pull(this, sink, remotePath);
         }
 
         @Override public AdbSyncStream openSync() throws IOException {
@@ -550,7 +593,7 @@ public final class LegacyAdb {
             String line = String.format("link: protocol 0x%08x, max payload %d bytes, features %s",
                     version, maxPayloadSize, features.isEmpty() ? "none announced" : features);
 
-            if (pacedPush) line += BRIDGES == null ? ", paced push UNAVAILABLE" : ", paced push";
+            if (pacedPush) line += BRIDGES == null ? ", paced push UNAVAILABLE" : ", paced push, framed SYNC v1";
             return line;
         }
     }
