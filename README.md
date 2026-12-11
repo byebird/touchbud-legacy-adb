@@ -4,7 +4,28 @@ A vendor-independent Java compatibility adapter for authorized ADB-over-TCP conn
 
 **Status:** 0.1.0 development snapshot. The implementation is derived from a field-tested adapter in a maintained device-management application. The extracted public snapshot passed all 11 opt-in physical hardware checks on an Amazon Fire TV Stick 4K Plus (Android 13), including verified 1, 10 and 50 MiB transfers, deadlines, cancellation and reconnection. It is not yet a qualified legacy-device release. GitHub Actions has verified the Maven build on Java 17, including the dadb ABI and loopback tests, and all ten dependency-free protocol regression checks. Independent legacy-device hardware qualification remains a release gate.
 
-**Field evidence:** On 11 December 2026, the original embedded adapter successfully connected to a physical RK3188 Android 4.4.4 device and ran a classic shell probe (protocol `0x01000000`, 4096-byte maximum payload, no advertised features). Source review confirms the shared implementation lineage. Historical production documentation also records a successful multi-megabyte transfer. See [FIELD_TESTS.md](FIELD_TESTS.md) for the anonymized observations, evidence boundaries and remaining tests.
+## Quick start and hardware evidence
+
+**[Download the Android tester preview](https://github.com/byebird/touchbud-legacy-adb/releases/tag/android-tester-v0.1.0-preview)** · [Detailed field tests](FIELD_TESTS.md) · [Release checklist](RELEASE_CHECKLIST.md)
+
+| Download | Minimum host OS | Qualification status |
+| --- | --- | --- |
+| [Android tester APK](https://github.com/byebird/touchbud-legacy-adb/releases/download/android-tester-v0.1.0-preview/LegacyAdbTester-debug.apk) | Android 6.0 / API 23 | Build verified; Android 6 hardware runtime pending |
+| [Experimental KitKat tester APK](https://github.com/byebird/touchbud-legacy-adb/releases/download/android-tester-v0.1.0-preview/LegacyAdbTester-KitKat-debug.apk) | Android 4.4 / API 19 | Physical installation, Dalvik startup and authentication preflight verified; full qualification pending |
+| [SHA256SUMS.txt](https://github.com/byebird/touchbud-legacy-adb/releases/download/android-tester-v0.1.0-preview/SHA256SUMS.txt) | — | Verify the downloaded APK before installing |
+
+These are debug-signed qualification previews, not production management agents. Use only explicitly authorized test devices.
+
+### Physical hardware results — 11 December 2026
+
+| Client / target | Evidence | Status |
+| --- | --- | --- |
+| Windows 11 / Java 17 → Fire TV Stick 4K Plus, Android 13 | Public Java adapter, 11/11 checks: verified 1/10/50 MiB transfers, shell, timeout, cancellation, reconnection | PASS |
+| Android 9 management agent → RK3188, Android 4.4.4 | Original embedded adapter, classic shell, 4 KiB payload, 3,525,228-byte native paced PUSH, new connection after transfer | PASS for measured operations; PUSH source checksum unavailable |
+| Android 4.4.4 RK3188 → local ADB daemon | Public experimental APK installed, started on Dalvik, generated a qualification report and reached RSA authorization | Partial: key not authorized; remaining tests not run |
+| Android 6 client runtime | API 23 build available | Physical qualification pending |
+
+The original embedded adapter and extracted public Java library share implementation lineage but are not identical binaries. Local disk copy tests and HTTP delivery are not native ADB sync qualification. See [FIELD_TESTS.md](FIELD_TESTS.md) for precise evidence and limitations.
 
 ## What it fixes
 
@@ -157,7 +178,7 @@ The local `target/hardware-report-*.md` records the source commit, hardware meta
 
 ## Android hardware tester (API 23+)
 
-The [Android tester](android-tester/README.md) compiles the same public adapter source files into a separate APK, with an explicit target, opt-in ADB key offer, fixed qualification checks and local report export. It can test an authorized local daemon via loopback or another private-LAN device. Obtain the debug APK and checksum from the [Android tester APK workflow](https://github.com/byebird/touchbud-legacy-adb/actions/workflows/android-tester.yml). Android 6 runtime qualification remains pending until an actual device run completes.
+The [Android tester](android-tester/README.md) compiles the same public adapter source files into a separate APK, with an explicit target, opt-in ADB key offer, fixed qualification checks and local report export. It can test an authorized local daemon via loopback or another private-LAN device. Download the [versioned preview and checksums](https://github.com/byebird/touchbud-legacy-adb/releases/tag/android-tester-v0.1.0-preview), or build through the [Android tester APK workflow](https://github.com/byebird/touchbud-legacy-adb/actions/workflows/android-tester.yml). For API 19 use the separate [experimental KitKat branch](https://github.com/byebird/touchbud-legacy-adb/tree/experiment/android-kitkat-api19). Android 6 runtime qualification remains pending until an actual device run completes.
 
 ## Upstream
 
