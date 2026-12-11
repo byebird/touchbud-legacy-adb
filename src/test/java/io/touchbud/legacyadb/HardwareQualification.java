@@ -21,11 +21,12 @@ public final class HardwareQualification {
     private final String expectedModel;
     private final PrintWriter report;
     private final int frameLimit;
+    private final int transferTimeoutMinutes;
     private int failures;
     private int passes;
 
     private HardwareQualification(String host, int port, AdbKeyPair key, boolean allowOffer,
-                                  String expectedModel, PrintWriter report, int frameLimit) {
+                                  String expectedModel, PrintWriter report, int frameLimit, int transferTimeoutMinutes) {
         this.host = host;
         this.port = port;
         this.key = key;
@@ -33,6 +34,7 @@ public final class HardwareQualification {
         this.expectedModel = expectedModel;
         this.report = report;
         this.frameLimit = frameLimit;
+        this.transferTimeoutMinutes = transferTimeoutMinutes;
     }
 
     private Dadb connect(boolean offer) throws IOException {
@@ -150,14 +152,14 @@ public final class HardwareQualification {
                 // Refuse to overwrite any existing path, even though a UUID collision is unlikely.
                 require(shell(adb, "if [ -e " + remote + " ]; then echo EXISTS; else echo FREE; fi").equals("FREE"));
                 createdByTest = true;
-                System.out.printf("[TRANSFER] %d MiB: push and streamed SHA-256 verification; legacy frame limit %d bytes; deadline 10 min%n", mib, frameLimit);
+                System.out.printf("[TRANSFER] %d MiB: push and streamed SHA-256 verification; legacy frame limit %d bytes; deadline %d min%n", mib, frameLimit, transferTimeoutMinutes);
                 TransferMeter meter = new TransferMeter(Files.size(source));
-                String digest = LegacyAdb.pushVerified(adb, Duration.ofMinutes(10),
+                String digest = LegacyAdb.pushVerified(adb, Duration.ofMinutes(transferTimeoutMinutes),
                         source.toFile(), remote, 0600, System.currentTimeMillis(), frameLimit, meter);
                 meter.finish();
                 require(expected.equalsIgnoreCase(digest));
-                System.out.printf("[TRANSFER] %d MiB: verified push passed; independent pull, outgoing frame limit %d bytes, deadline 10 min%n", mib, frameLimit);
-                LegacyAdb.pullFile(adb, Duration.ofMinutes(10), returned.toFile(), remote, frameLimit, meter);
+                System.out.printf("[TRANSFER] %d MiB: verified push passed; independent pull, outgoing frame limit %d bytes, deadline %d min%n", mib, frameLimit, transferTimeoutMinutes);
+                LegacyAdb.pullFile(adb, Duration.ofMinutes(transferTimeoutMinutes), returned.toFile(), remote, frameLimit, meter);
                 meter.finish();
                 require(Files.size(source) == Files.size(returned));
                 require(expected.equals(sha(returned)));
@@ -323,8 +325,8 @@ public final class HardwareQualification {
 
     public static void main(String[] args) throws Exception {
         // All input is explicit. No network scan, root, installation or device configuration changes.
-        if (args.length != 10 && args.length != 11) throw new IllegalArgumentException(
-                "host port keyDirectory expectedModel allowOffer generateKey sizesMiB iterations commit reportPath [legacyFrameLimit]");
+        if (args.length < 10 || args.length > 12) throw new IllegalArgumentException(
+                "host port keyDirectory expectedModel allowOffer generateKey sizesMiB iterations commit reportPath [legacyFrameLimit] [transferTimeoutMinutes]");
         String host = args[0];
         int port = Integer.parseInt(args[1]);
         if (port < 1 || port > 65535) throw new IllegalArgumentException("Invalid port");
@@ -337,7 +339,10 @@ public final class HardwareQualification {
         if (sizes.length == 0 || sizes.length > 10 || Arrays.stream(sizes).anyMatch(n -> n < 1 || n > 50)
                 || iterations < 1 || iterations > 1000 || !args[8].matches("[0-9a-f]{40,64}"))
             throw new IllegalArgumentException("Invalid qualification configuration");
-        int frameLimit = args.length == 11 ? Integer.parseInt(args[10]) : LegacySync.DEFAULT_FRAME;
+        int frameLimit = args.length >= 11 ? Integer.parseInt(args[10]) : LegacySync.DEFAULT_FRAME;
+        int transferTimeoutMinutes = args.length == 12 ? Integer.parseInt(args[11]) : 10;
+        if (transferTimeoutMinutes < 1 || transferTimeoutMinutes > 45)
+            throw new IllegalArgumentException("Transfer timeout must be 1..45 minutes per operation");
         LegacySync.frameLimit(4096, frameLimit);
         Path reportPath = Path.of(args[9]);
         Files.createDirectories(reportPath.toAbsolutePath().getParent());
@@ -349,6 +354,7 @@ public final class HardwareQualification {
             report.println("UTC: " + Instant.now());
             report.println("Source commit: " + args[8]);
             report.println("Transport: direct TCP using LegacyAdb (not adb CLI)");
+            report.println("Transfer deadline per operation: " + transferTimeoutMinutes + " minutes (verified push includes streamed readback; independent pull separate)");
             report.println("Outgoing legacy frame limit for all transfer phases: " + frameLimit + " bytes; incoming DATA sizes are daemon-controlled");
             report.println();
             try {
@@ -359,7 +365,7 @@ public final class HardwareQualification {
                 if (!Files.isRegularFile(priv) || !Files.isRegularFile(pub))
                     throw new IOException("An authorized dadb key pair is required");
                 AdbKeyPair key = LocalAdbKeyLoader.read(priv, pub);
-                status = new HardwareQualification(host, port, key, offer, args[3], report, frameLimit).run(sizes, iterations);
+                status = new HardwareQualification(host, port, key, offer, args[3], report, frameLimit, transferTimeoutMinutes).run(sizes, iterations);
             } catch (Exception e) {
                 report.println("Result: FAIL (setup: " + e.getClass().getSimpleName() + ")");
                 System.err.println("Setup failed: " + e.getClass().getSimpleName()
