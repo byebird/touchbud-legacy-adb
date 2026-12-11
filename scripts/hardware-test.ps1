@@ -13,7 +13,8 @@ param(
     [string]$Workspace = (Join-Path $env:LOCALAPPDATA 'TouchbudLegacyAdb\source'),
     [ValidateRange(1,50)][int[]]$SizesMiB = @(1,10,50),
     [ValidateRange(1,1000)][int]$Iterations = 100,
-    [ValidateSet(512,1024,2048,4096)][int]$LegacyFrameLimit = 1024
+    [ValidateSet(512,1024,2048,4096)][int]$LegacyFrameLimit = 1024,
+    [ValidateRange(1,45)][int]$TransferTimeoutMinutes = 10
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
@@ -126,7 +127,7 @@ try {
     $previousPreference = $ErrorActionPreference
     try {
         $ErrorActionPreference = 'Continue'
-        & $java -cp $cp io.touchbud.legacyadb.HardwareQualification $TargetHost $Port $keyPath $ExpectedModel $offerFlag $generateFlag $sizeString $Iterations $commit $report $LegacyFrameLimit 2>&1 | ForEach-Object { $_.ToString() }
+        & $java -cp $cp io.touchbud.legacyadb.HardwareQualification $TargetHost $Port $keyPath $ExpectedModel $offerFlag $generateFlag $sizeString $Iterations $commit $report $LegacyFrameLimit $TransferTimeoutMinutes 2>&1 | ForEach-Object { $_.ToString() }
         $result = $LASTEXITCODE
     } finally {
         $ErrorActionPreference = $previousPreference
