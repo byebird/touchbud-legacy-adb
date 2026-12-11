@@ -62,3 +62,5 @@ Die Bibliothek verwendet dadb 1.2.7. Der Entwicklungs-Snapshot ist nicht auf Mav
 Apache License 2.0 · [LICENSE](LICENSE) · [NOTICE](NOTICE)
 
 Touchbud / Feedex Ltd. · Balázs Szaradics MSc. · [touchbud.com](https://touchbud.com)
+
+[Instabile Netzwerke – experimentelle APIs und Entwicklungsplan](https://github.com/byebird/touchbud-legacy-adb/blob/experiment/android6-framed-sync/docs/UNSTABLE_NETWORKS.md) – adaptive Fristen, Wiederverbindung, Messung und qualifizierte Paketprofile; fortsetzbare Übertragungen sind noch geplant.
