@@ -5,14 +5,21 @@ import java.util.logging.Logger;
 
 import java.io.File;
 import java.io.IOException;
+import java.io.InterruptedIOException;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.net.SocketTimeoutException;
 import java.nio.charset.Charset;
+import java.time.Duration;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import dadb.AdbConnection;
@@ -90,6 +97,32 @@ public final class LegacyAdb {
      */
     public static Dadb create(String host, int port, AdbKeyPair keyPair) throws IOException {
         return create(host, port, keyPair, HANDSHAKE_TIMEOUT_MS, true, null);
+    }
+
+    @FunctionalInterface
+    public interface Operation<T> {
+        T run(Dadb adb) throws IOException;
+    }
+
+    /**
+     * Run a complete operation on a connection from {@link #create(String, int, AdbKeyPair)}.
+     * Use the connection exclusively until this call returns. If the deadline expires or
+     * the waiting thread is interrupted, the TCP connection is closed and must be replaced.
+     * Open and consume any streams inside the operation, before returning.
+     *
+     * @throws SocketTimeoutException if the operation exceeds the timeout
+     * @throws InterruptedIOException if the waiting thread is interrupted
+     */
+    public static <T> T runWithTimeout(Dadb adb, Duration timeout, Operation<T> operation) throws IOException {
+        Objects.requireNonNull(timeout, "timeout");
+        Objects.requireNonNull(operation, "operation");
+        if (timeout.isNegative() || timeout.isZero()) {
+            throw new IllegalArgumentException("operation timeout must be positive");
+        }
+        if (!(adb instanceof LegacyDadb client)) {
+            throw new IllegalArgumentException("connection must come from LegacyAdb.create");
+        }
+        return client.runWithTimeout(TimeUnit.NANOSECONDS.convert(timeout), operation);
     }
 
     /** The remote ADB daemon did not accept the caller's authentication key. */
@@ -199,7 +232,7 @@ public final class LegacyAdb {
         int maxPayloadSize = LegacyProtocol.requireMaxPayload(message.getArg1());
         return new LegacyDadb(
                 new AdbConnection(reader, writer, socket, features, version, maxPayloadSize),
-                version, maxPayloadSize, features);
+                socket, version, maxPayloadSize, features);
     }
 
     static Set<String> parseFeatures(String banner) {
@@ -213,6 +246,8 @@ public final class LegacyAdb {
     private static final class LegacyDadb implements Dadb {
 
         private final AdbConnection connection;
+        private final Socket socket;
+        private final AtomicBoolean operationRunning = new AtomicBoolean();
 
         private final boolean shellV2;
 
@@ -222,13 +257,55 @@ public final class LegacyAdb {
         private final int maxPayloadSize;
         private final Set<String> features;
 
-        LegacyDadb(AdbConnection connection, int version, int maxPayloadSize, Set<String> features) {
+        LegacyDadb(AdbConnection connection, Socket socket, int version, int maxPayloadSize, Set<String> features) {
             this.connection = connection;
+            this.socket = socket;
             this.version = version;
             this.maxPayloadSize = maxPayloadSize;
             this.features = features;
             this.shellV2 = features.contains("shell_v2");
             this.legacy = features.isEmpty();
+        }
+
+        private <T> T runWithTimeout(long timeoutNanos, Operation<T> operation) throws IOException {
+            if (Thread.currentThread().isInterrupted()) {
+                throw new InterruptedIOException("ADB operation interrupted before starting");
+            }
+            if (!operationRunning.compareAndSet(false, true)) {
+                throw new IllegalStateException("another timed ADB operation is running");
+            }
+            try {
+                if (socket.isClosed()) throw new IOException("ADB connection is closed");
+                FutureTask<T> task = new FutureTask<>(() -> operation.run(this));
+                Thread worker = new Thread(task, "legacy-adb-operation");
+                worker.setDaemon(true);
+                long started = System.nanoTime();
+                worker.start();
+                try {
+                    return task.get(timeoutNanos - (System.nanoTime() - started), TimeUnit.NANOSECONDS);
+                } catch (TimeoutException cause) {
+                    closeQuietly(socket);
+                    task.cancel(true);
+                    SocketTimeoutException error = new SocketTimeoutException("ADB operation timed out; connection closed");
+                    error.initCause(cause);
+                    throw error;
+                } catch (InterruptedException cause) {
+                    closeQuietly(socket);
+                    task.cancel(true);
+                    Thread.currentThread().interrupt();
+                    InterruptedIOException error = new InterruptedIOException("ADB operation interrupted; connection closed");
+                    error.initCause(cause);
+                    throw error;
+                } catch (ExecutionException failure) {
+                    Throwable cause = failure.getCause();
+                    if (cause instanceof IOException error) throw error;
+                    if (cause instanceof RuntimeException error) throw error;
+                    if (cause instanceof Error error) throw error;
+                    throw new IOException("ADB operation failed", cause);
+                }
+            } finally {
+                operationRunning.set(false);
+            }
         }
 
         @Override public AdbStream open(String destination) throws IOException {
@@ -422,7 +499,7 @@ public final class LegacyAdb {
                 }
 
                 @Override public Timeout timeout() {
-                    // Callers should apply an operation deadline and close the connection on timeout.
+                    // The operation deadline is enforced at the TCP connection.
                     return Timeout.NONE;
                 }
 

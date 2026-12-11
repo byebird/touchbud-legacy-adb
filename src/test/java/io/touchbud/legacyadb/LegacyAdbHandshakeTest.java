@@ -2,19 +2,24 @@
 package io.touchbud.legacyadb;
 
 import dadb.Dadb;
+import okio.Buffer;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 import java.io.EOFException;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.InterruptedIOException;
 import java.io.OutputStream;
 import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
+import java.net.SocketTimeoutException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 
@@ -55,11 +60,81 @@ class LegacyAdbHandshakeTest {
             });
             try (Dadb adb = LegacyAdb.create(server.getInetAddress().getHostAddress(), server.getLocalPort(), null)) {
                 assertFalse(adb.supportsFeature("shell_v2"));
-                assertEquals("hello\n", adb.shell("echo hello").getOutput());
-                assertThrows(IOException.class, () -> adb.openShell("echo hello"));
+                assertThrows(IOException.class, () -> LegacyAdb.runWithTimeout(
+                        adb, Duration.ofSeconds(2), connection -> connection.openShell("echo hello")));
+                assertEquals("hello\n", LegacyAdb.runWithTimeout(
+                        adb, Duration.ofSeconds(2), connection -> connection.shell("echo hello")).getOutput());
             }
             peer.get(5, TimeUnit.SECONDS);
         }
+    }
+
+    @Test
+    @Timeout(12)
+    void shellDeadlineClosesStalledConnection() throws Exception {
+        try (ServerSocket server = new ServerSocket(0, 1, InetAddress.getLoopbackAddress())) {
+            FutureTask<Void> peer = runPeer(server, socket -> {
+                Message open = acceptService(socket, "shell:echo hello\0");
+                send(socket.getOutputStream(), OKAY, 1, open.arg0, new byte[0]);
+                assertEquals(-1, socket.getInputStream().read());
+            });
+            try (Dadb adb = LegacyAdb.create(server.getInetAddress().getHostAddress(), server.getLocalPort(), null)) {
+                assertThrows(SocketTimeoutException.class, () -> LegacyAdb.runWithTimeout(
+                        adb, Duration.ofSeconds(1), connection -> connection.shell("echo hello")));
+                assertThrows(IOException.class, () -> LegacyAdb.runWithTimeout(
+                        adb, Duration.ofSeconds(1), connection -> fail("closed connection started another operation")));
+                peer.get(3, TimeUnit.SECONDS);
+            }
+        }
+    }
+
+    @Test
+    @Timeout(12)
+    void interruptClosesPushWaitingForAcknowledgement() throws Exception {
+        CountDownLatch packetReceived = new CountDownLatch(1);
+        try (ServerSocket server = new ServerSocket(0, 1, InetAddress.getLoopbackAddress())) {
+            FutureTask<Void> peer = runPeer(server, socket -> {
+                Message open = acceptService(socket, "sync:\0");
+                send(socket.getOutputStream(), OKAY, 1, open.arg0, new byte[0]);
+                assertEquals(WRTE, read(socket.getInputStream()).command);
+                packetReceived.countDown();
+                assertEquals(-1, socket.getInputStream().read());
+            });
+            try (Dadb adb = LegacyAdb.create(server.getInetAddress().getHostAddress(), server.getLocalPort(), null)) {
+                FutureTask<Void> result = new FutureTask<>(() -> {
+                    InterruptedIOException error = assertThrows(InterruptedIOException.class,
+                            () -> LegacyAdb.runWithTimeout(adb, Duration.ofSeconds(30), connection -> {
+                                connection.push(new Buffer().write(new byte[8192]), "/data/local/tmp/fixture.txt", 0644, 0);
+                                return null;
+                            }));
+                    assertInstanceOf(InterruptedException.class, error.getCause());
+                    assertTrue(Thread.currentThread().isInterrupted());
+                    return null;
+                });
+                Thread caller = new Thread(result, "legacy-adb-test-caller");
+                caller.setDaemon(true);
+                caller.start();
+                try {
+                    assertTrue(packetReceived.await(4, TimeUnit.SECONDS), "push did not send its first packet");
+                    assertThrows(IllegalStateException.class, () -> LegacyAdb.runWithTimeout(
+                            adb, Duration.ofSeconds(1), connection -> fail("concurrent timed operation began")));
+                } finally {
+                    caller.interrupt();
+                }
+                result.get(3, TimeUnit.SECONDS);
+                peer.get(3, TimeUnit.SECONDS);
+            }
+        }
+    }
+
+    private static Message acceptService(Socket socket, String destination) throws IOException {
+        InputStream in = socket.getInputStream();
+        assertEquals(CNXN, read(in).command);
+        send(socket.getOutputStream(), CNXN, 0x01000000, 4096, bytes("device::\0"));
+        Message open = read(in);
+        assertEquals(OPEN, open.command);
+        assertEquals(destination, new String(open.payload, StandardCharsets.UTF_8));
+        return open;
     }
 
     @Test

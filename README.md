@@ -68,19 +68,43 @@ class Example {
 
 For a silent trust check, use the overload with `offerPublicKey = false`; an untrusted key causes an authorization error instead of prompting. This adapter never bypasses device authorization.
 
+### Operation timeout and cancellation
+
+Use the timed API around a complete operation after connecting:
+
+```java
+try (Dadb adb = LegacyAdb.create(host, port, key)) {
+    var response = LegacyAdb.runWithTimeout(adb, java.time.Duration.ofSeconds(10),
+            connection -> connection.shell("getprop ro.build.version.release"));
+    System.out.println(response.getOutput());
+}
+```
+
+The callback runs on a worker thread. Use the same pattern for a file transfer,
+returning `null` after the transfer. Consume and close any streams within the
+callback. Use the connection exclusively until the callback result is returned.
+
+Interrupt the thread waiting in `runWithTimeout` to cancel the operation. For
+example, call `cancel(true)` on the future for the task that calls it. This
+preserves the waiting thread's interrupt flag and raises
+`InterruptedIOException`. A deadline raises `SocketTimeoutException`. Both
+abort an in-flight operation by closing the TCP connection. Open a new
+connection for subsequent work, and check the remote result before retrying
+writes. Local I/O supplied by a callback must cooperate with interruption.
+
 ## Compatibility and limitations
 
 - **Client**: Java/JVM 17; Android integration requires a compatible build toolchain and support for dadb's Java library APIs. For Android host versions lacking `java.util.Base64`, configure core-library desugaring and test the actual runtime; the host and target requirements are distinct.
 - **Target**: Android 4.x and newer over authorized, classic TCP ADB; actual support varies with device vendor, firmware and network.
 - **Classic shell:** the legacy protocol does not report an exit status or separate stderr. For compatibility with dadb 1.2.7, `shell()` returns a synthetic exit code of zero; **this does not mean the command succeeded**. Inspect the returned output. Interactive `openShell()` requires shell v2.
 - **Transfers:** use the public `push()` methods for the paced legacy path. Raw streams and direct `openSync()` are not paced by this adapter. Other dadb methods are delegated; they are not all guaranteed on legacy targets.
-- **Operations:** the initial socket connection and authorization have deadlines. Established operations may block; callers should enforce an operation deadline and close the connection on cancellation.
+- **Operations:** the initial socket connection and authorization have deadlines. Operations on an established connection have a deadline when run through `runWithTimeout`.
 - This is not a wireless-debugging pairing client, device-discovery scanner, security bypass, firmware flasher or remote-control server. It does not enable TCP ADB, acquire credentials or grant permissions.
 - Because the adapter uses internal dadb ABI symbols, the pinned version and ABI regression test are part of its compatibility contract.
 
 ## Tests
 
-`scripts/test-core.sh` exercises feature parsing, classic shell output, packet size validation, exact packet contents, acknowledgement failure and transport failure. `mvn verify` adds a dadb ABI compatibility test and loopback handshake/classic shell fixtures. The tests use artificial protocol data, not customer records.
+`scripts/test-core.sh` exercises feature parsing, classic shell output, packet size validation, exact packet contents, acknowledgement failure and transport failure. `mvn verify` adds a dadb ABI compatibility test and loopback fixtures for handshake, classic shell, a stalled shell deadline and cancellation during a file transfer.
 
 Before publishing a release, verify on authorized Android 4.4, Android 6 and modern Android devices with a non-sensitive test file. See [RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md).
 
