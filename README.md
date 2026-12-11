@@ -1,6 +1,10 @@
 # Legacy ADB for Java
 
-**[🧸 Explain it like I'm five — The little robot translator / A kis robottolmács](docs/ELI5.md)**
+**English · [Deutsch](README.de.md) · [Magyar](README.hu.md)**
+
+[![Android 4.4.4 hardware qualification: nine selected tests passed](docs/kitkat-hardware-en.svg)](docs/kitkat-hardware-en.svg)
+
+**[🧸 Explain it like I'm five — The little robot translator / Der kleine Roboter-Übersetzer / A kis robottolmács](docs/ELI5.md)**
 
 A vendor-independent Java compatibility adapter for authorized ADB-over-TCP connections. It is intended for phones, tablets, TV boxes and embedded Android devices that expose compatible ADB services. Java applications can use it without running a local ADB server or replacing the device operating system.
 
