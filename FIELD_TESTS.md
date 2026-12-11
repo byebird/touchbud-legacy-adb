@@ -170,3 +170,38 @@ attempts to retain a queued SYNC FAIL reason before stream cleanup.
 Regression tests cover the pinned queue ABI, bounded FAIL decoding and
 the 93-byte early-close case. CI and a new physical run are required before
 claiming a fix; no device authorization settings are changed.
+
+
+### Android 6 framed SYNC experiment
+
+A follow-up build (`9f2cfc7eeafa0f898ad5457f86a92b36c7b07efa`) returned
+8 PASS / 2 FAIL on the 1 and 10 MiB profile (50 MiB not selected). Both
+transfers and all four short/long path and 0600/0644 diagnostic combinations
+failed while waiting for an ADB acknowledgement with EOFException.
+The test recovered from several initial connection timeouts using its one
+retry. The board subsequently reported an adbd PID change; kernel init
+reported service exit status 255 and automatic restart. This is evidence of
+a daemon exit, not proof of a crash mechanism or causal attribution to a
+particular packet. No new tombstone was reported.
+
+Experimental implementation on this branch:
+- Native SYNC v1 SEND and RECV requests combine header and path; each DATA
+  record contains header plus data and fits the selected ADB WRTE limit.
+- Select 512 / 1024 / 2048 / 4096-byte maximum complete record (including
+  eight-byte header), capped at the negotiated maximum. Default 1024.
+- Keep per-packet acknowledgement, normal DONE/OKAY and successful QUIT
+  exchange. Preserve bounded FAIL reason when available and record transfer
+  phase and acknowledged file bytes; close failed transports, do not replay
+  a partially written transfer.
+- Keep the modern dadb path and full SHA-256 readback. Revalidate target model
+  before scratch writes and cleanup; observe daemon identity when possible.
+  Stop further file transfers after failure, stop remaining checks after a
+  detected daemon restart. No automatic sweep of packet sizes after failure.
+- No changes to target firmware, authentication, SELinux, network settings
+  or production agent. One operator-selected lab run at a time; stop if
+  the daemon exits. Native transfer compatibility remains unverified until
+  a new physical run succeeds.
+
+The synthetic frame and loopback tests verify host-side record layout,
+integrity, error handling and closure; they cannot reproduce every
+vendor daemon implementation. Do not equate CI with a physical pass.
