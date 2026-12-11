@@ -2,7 +2,9 @@
 
 A vendor-independent Java compatibility adapter for authorized ADB-over-TCP connections. It is intended for phones, tablets, TV boxes and embedded Android devices that expose compatible ADB services. Java applications can use it without running a local ADB server or replacing the device operating system.
 
-**Status:** 0.1.0 development snapshot. The implementation is derived from a field-tested adapter in a maintained device-management application. The extracted library itself is not yet a verified hardware-tested release. GitHub Actions has verified the Maven build on Java 17, including the dadb ABI and loopback tests, and all ten dependency-free protocol regression checks. Physical-device retesting remains a release gate.
+**Status:** 0.1.0 development snapshot. The implementation is derived from a field-tested adapter in a maintained device-management application. The extracted library itself is not yet a verified hardware-tested release. GitHub Actions has verified the Maven build on Java 17, including the dadb ABI and loopback tests, and all ten dependency-free protocol regression checks. Physical-device retesting of the extracted artifact remains a release gate.
+
+**Field evidence:** On 11 December 2026, the original embedded adapter successfully connected to a physical RK3188 Android 4.4.4 device and ran a classic shell probe (protocol `0x01000000`, 4096-byte maximum payload, no advertised features). Source review confirms the shared implementation lineage. Historical production documentation also records a successful multi-megabyte transfer. See [FIELD_TESTS.md](FIELD_TESTS.md) for the anonymized observations, evidence boundaries and remaining tests.
 
 ## What it fixes
 
