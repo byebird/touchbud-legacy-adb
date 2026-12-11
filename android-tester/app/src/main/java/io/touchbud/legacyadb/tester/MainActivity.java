@@ -20,7 +20,7 @@ public final class MainActivity extends Activity {
     private CheckBox allowKey, large;
     private Spinner frameProfile;
     private static final int[] FRAME_LIMITS = {512, 1024, 2048, 4096};
-    private Button start, export, share;
+    private Button start, resumeTest, export, share;
     private TextView status, output;
     private ScrollView scroll;
     private File lastReport;
@@ -68,6 +68,7 @@ public final class MainActivity extends Activity {
         frameProfile.setSelection(1);
         panel.addView(frameProfile);
         start = new Button(this); start.setText("Run hardware tests"); panel.addView(start);
+        resumeTest = new Button(this); resumeTest.setText("Run local resume test (no ADB)"); panel.addView(resumeTest);
         status = new TextView(this); status.setText("Ready — no test started."); panel.addView(status);
         output = new TextView(this);
         output.setTextIsSelectable(true);
@@ -79,6 +80,7 @@ public final class MainActivity extends Activity {
         share = new Button(this); share.setText("Share report text"); panel.addView(share);
         setContentView(root);
         start.setOnClickListener(v -> begin());
+        resumeTest.setOnClickListener(v -> beginResumeTest());
         export.setOnClickListener(v -> {
             if(lastReport == null) return;
             Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT);
@@ -202,6 +204,50 @@ public final class MainActivity extends Activity {
         },"android-hardware-qualification").start();
     }
 
+    private void beginResumeTest() {
+        if (!ACTIVE.compareAndSet(false,true)) return;
+        lastReport=null; displayed.setLength(0); output.setText("");
+        setBusy(true);
+        status.setText("Running local resume qualification — no ADB or network changes.");
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        new Thread(() -> {
+            File saved=null;
+            boolean passed=false;
+            try {
+                File reports=new File(getFilesDir(),"reports");
+                if(!reports.isDirectory()&&!reports.mkdirs()) throw new IOException("Report folder unavailable");
+                saved=new File(reports,"resume-report-"+System.currentTimeMillis()+"-"+UUID.randomUUID()+".md");
+                try(PrintWriter report=new PrintWriter(new OutputStreamWriter(new FileOutputStream(saved),"UTF-8"))) {
+                    report.println("# Touchbud local resume qualification");
+                    report.println("Source commit: "+BuildConfig.SOURCE_COMMIT);
+                    report.println("Host Android: "+Build.VERSION.RELEASE+" / API "+Build.VERSION.SDK_INT);
+                    report.println("Local private filesystem; simulated disconnect, not native ADB resume.");
+                    try {
+                        ResumeQualification.run(getCacheDir(), line -> { report.println(line); report.flush(); append(line); });
+                        report.println("Result: PASS");
+                        passed=true;
+                    } catch(Exception|LinkageError|AssertionError e) {
+                        android.util.Log.e("LegacyAdbTester","Resume qualification failed",e);
+                        report.println("Result: FAIL ("+e.getClass().getSimpleName()+")");
+                    }
+                    report.flush();
+                    if(report.checkError()) passed=false;
+                }
+            } catch(Exception e) { append("Report failure: "+e.getClass().getSimpleName()); }
+            finally {
+                File result=saved; boolean success=passed;
+                ACTIVE.set(false);
+                runOnUiThread(() -> {
+                    lastReport=result;
+                    if(result!=null)try{output.setText(readReport(result));}catch(IOException ignored){}
+                    status.setText(success?"PASS — local resume qualification":"FAIL — inspect local resume report");
+                    getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                    setBusy(false);
+                });
+            }
+        },"android-resume-qualification").start();
+    }
+
     private void append(String line){
         runOnUiThread(()->{
             displayed.append(line).append('\n');
@@ -212,7 +258,7 @@ public final class MainActivity extends Activity {
 
     private void setBusy(boolean busy){
         host.setEnabled(!busy);port.setEnabled(!busy);model.setEnabled(!busy);
-        allowKey.setEnabled(!busy);large.setEnabled(!busy);frameProfile.setEnabled(!busy);start.setEnabled(!busy);
+        allowKey.setEnabled(!busy);large.setEnabled(!busy);frameProfile.setEnabled(!busy);start.setEnabled(!busy);resumeTest.setEnabled(!busy);
         export.setEnabled(!busy&&lastReport!=null);share.setEnabled(!busy&&lastReport!=null);
     }
 
