@@ -431,15 +431,10 @@ public final class LegacyAdb {
 
         @Override public void push(File src, String remotePath, int mode, long lastModifiedMs)
                 throws IOException {
-            if (!pacedPush) {
-                Dadb.DefaultImpls.push(this, src, remotePath, mode, lastModifiedMs);
-                return;
-            }
-            okio.Source source = Okio.source(src);
-            try {
+            // The pinned dadb File overload opens a Source without closing it.
+            // Own the handle explicitly on both the legacy and modern paths.
+            try (okio.Source source = Okio.source(src)) {
                 push(source, remotePath, mode, lastModifiedMs);
-            } finally {
-                closeQuietly(source);
             }
         }
 
@@ -474,7 +469,11 @@ public final class LegacyAdb {
         }
 
         @Override public void pull(File dst, String remotePath) throws IOException {
-            Dadb.DefaultImpls.pull(this, dst, remotePath);
+            // The pinned dadb File overload does not close its Sink. This
+            // leaves the destination locked on Windows even after a successful pull.
+            try (okio.Sink sink = Okio.sink(dst)) {
+                pull(sink, remotePath);
+            }
         }
 
         @Override public void pull(okio.Sink sink, String remotePath) throws IOException {
