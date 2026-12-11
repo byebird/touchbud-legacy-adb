@@ -137,8 +137,12 @@ class LegacyAdbHandshakeTest {
     @Timeout(12)
     void verifiesUploadedBytesThroughLegacySync(String variant, @TempDir Path temp) throws Exception {
         boolean matches = !variant.equals("mismatch");
-        byte[] sent = bytes("transfer fixture");
-        byte[] received = matches ? sent : bytes("changed fixture!");
+        // Full paced frames followed by a short nonzero tail expose checksum
+        // contamination from bytes left in the reused backing array.
+        byte[] sent = new byte[1016 * 3 + 64];
+        new java.util.Random(23).nextBytes(sent);
+        byte[] received = sent.clone();
+        if (!matches) received[received.length - 1] ^= 0x55;
         assertEquals(sent.length, received.length);
         Path file = Files.write(temp.resolve("fixture.txt"), sent);
         String path = "/data/local/tmp/fixture.txt";
@@ -340,11 +344,18 @@ class LegacyAdbHandshakeTest {
         if (header.length != 24) throw new EOFException("ADB header truncated");
         ByteBuffer b = ByteBuffer.wrap(header).order(ByteOrder.LITTLE_ENDIAN);
         int cmd = b.getInt(), arg0 = b.getInt(), arg1 = b.getInt(), size = b.getInt();
-        b.getInt(); // checksum may be skipped by modern protocol
+        int checksum = b.getInt();
         assertEquals(~cmd, b.getInt());
         if (size < 0 || size > 1_048_576) throw new IOException("invalid fixture payload");
         byte[] payload = in.readNBytes(size);
         if (payload.length != size) throw new EOFException("ADB packet truncated");
+        // The fixture advertises classic 0x01000000. Its peer must send
+        // correct checksums on every legacy WRTE, including short tails.
+        if (cmd == WRTE) {
+            int expected = 0;
+            for (byte value : payload) expected += value & 0xff;
+            assertEquals(expected, checksum, "wire checksum must cover exactly the transmitted bytes");
+        }
         return new Message(cmd, arg0, arg1, payload);
     }
 
