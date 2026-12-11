@@ -205,3 +205,23 @@ Experimental implementation on this branch:
 The synthetic frame and loopback tests verify host-side record layout,
 integrity, error handling and closure; they cannot reproduce every
 vendor daemon implementation. Do not equate CI with a physical pass.
+
+### Framed SYNC: final short-frame checksum defect (2026-12-11)
+
+Physical Android 6.0.1 loopback run of `b7767b4de7f6`, 1024-byte frame
+profile: the 1 MiB push acknowledged 1,048,512 file bytes (1032 complete
+1016-byte DATA payloads) before EOF on the final 64-byte DATA payload.
+The next transfer was skipped. The observed adbd PID remained unchanged
+and the kernel restart history showed no new entry. No complete verified
+file transfer was achieved.
+
+Source inspection of the pinned dadb 1.2.7 AdbWriter shows that its WRTE
+checksum sums the entire byte array, despite writing only the specified
+offset/length slice. This is incompatible with a partially filled reused
+buffer carrying stale nonzero bytes. The experimental adapter now passes
+an exactly sized array for partial frames. The loopback test checks actual
+WRTE checksums and includes three full 1016-byte DATA frames followed by a
+64-byte tail, plus the normal DONE and QUIT exchanges. This fixes a concrete
+client-side defect; physical confirmation and SHA-256 readback are still
+required. Do not claim that a previous daemon exit was definitively caused
+by this defect.
