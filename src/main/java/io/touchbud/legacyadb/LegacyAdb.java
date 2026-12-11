@@ -510,6 +510,7 @@ public final class LegacyAdb {
             try {
                 stream = openLegacySync(frame);
                 LegacySync.send(source, stream.getSink(), stream.getSource(), path, mode, modifiedMs, frame);
+                stream.getSink().writeUtf8("QUIT").writeIntLe(0).flush();
                 success = true;
             } finally {
                 // A failed native SYNC session is not safe to reuse. Never retry
@@ -527,6 +528,7 @@ public final class LegacyAdb {
             try {
                 stream = openLegacySync(frame);
                 LegacySync.receive(sink, stream.getSink(), stream.getSource(), path, frame);
+                stream.getSink().writeUtf8("QUIT").writeIntLe(0).flush();
                 success = true;
             } finally {
                 if (!success) closeQuietly(socket);
