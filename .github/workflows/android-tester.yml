@@ -28,7 +28,11 @@ jobs:
         with:
           gradle-version: '8.7'
       - name: Build API 23 compatible debug APK
-        run: gradle -p android-tester --no-daemon assembleDebug lintDebug
+        run: |
+          if ! gradle -p android-tester --no-daemon assembleDebug lintDebug; then
+            find android-tester/app/build -name lint-results-debug.txt -exec cat {} \\; || true
+            exit 1
+          fi
       - name: Prepare APK and checksum
         run: |
           mkdir -p dist
