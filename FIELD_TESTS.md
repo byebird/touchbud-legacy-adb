@@ -225,3 +225,43 @@ WRTE checksums and includes three full 1016-byte DATA frames followed by a
 client-side defect; physical confirmation and SHA-256 readback are still
 required. Do not claim that a previous daemon exit was definitively caused
 by this defect.
+
+
+### Physical API 23 qualification PASS — checksum-corrected framed SYNC
+
+On 2026-12-11 the operator supplied screenshots from the Android tester
+build `fbc360aea88a` (checksum correction), using the 1024-byte complete
+SYNC frame profile (1016-byte maximum DATA payload). Host and target were
+the same physical Allwinner ARM64 Android 6.0.1 / API 23 lab board via
+loopback. Negotiated ADB version 0x01000000, max payload 4096 bytes,
+no advertised features.
+
+| Check | 1/10 MiB run | 1/10/50 MiB run |
+| --- | --- | --- |
+| Handshake and identity | PASS | PASS |
+| Classic shell | PASS | PASS |
+| 1 MiB verified native push, independent pull, SHA-256, cleanup | PASS (2377 ms) | PASS |
+| 10 MiB verified native push, independent pull, SHA-256, cleanup | PASS (15292 ms) | PASS |
+| 50 MiB verified native push, independent pull, SHA-256, cleanup | Not selected | PASS |
+| Sleep preflight | PASS | PASS |
+| Operation timeout closes transport | PASS | PASS |
+| Reconnect after timeout | PASS | PASS |
+| Cancellation preserves interrupt flag | PASS | PASS |
+| Reconnect after cancellation | PASS | PASS |
+| 100 sequential shell commands | PASS | PASS (5749 ms) |
+| Final result | **10/10 PASS** | **11/11 PASS** |
+
+The full-run screenshot records the aggregate result and trailing checks;
+individual 50 MiB timing is not visible. The 1/10 MiB timings are from the
+earlier run. Several fresh handshakes still timed out and recovered on the
+single permitted retry; reported check durations can include connection
+setup and retry time. This is not a claim of zero connection failures.
+No new key offer was used. The screenshots are operator evidence, not an
+independent automated capture. Post-run daemon history was not supplied
+for the final successful run.
+
+The checksum fix plus framed SYNC is now physically qualified for this
+specific host/target and profile. Other frame profiles, API 19 authorization
+and transfers, and physical modern regression on the exact new candidate
+remain open. Preserve the prior release and production agent until those
+gates are reviewed.
