@@ -1,0 +1,63 @@
+plugins {
+    id 'com.android.application'
+}
+
+def sourceCommit = providers.exec {
+    workingDir rootProject.projectDir.parentFile
+    commandLine 'git', 'rev-parse', 'HEAD'
+}.standardOutput.asText.get().trim()
+if (!(sourceCommit ==~ /[0-9a-f]{40,64}/)) {
+    throw new GradleException('A Git checkout is required to record the source revision.')
+}
+
+android {
+    namespace 'io.touchbud.legacyadb.tester'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'io.touchbud.legacyadb.tester'
+        minSdk 23
+        targetSdk 34
+        versionCode 1
+        versionName '0.1.0'
+        buildConfigField 'String', 'SOURCE_COMMIT', '"' + sourceCommit + '"'
+    }
+
+    buildFeatures { buildConfig true }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+        coreLibraryDesugaringEnabled true
+    }
+
+    // Compile the actual public Java sources, not a copied implementation.
+    sourceSets {
+        main.java.srcDir '../../src/main/java'
+        main.assets.srcDir layout.buildDirectory.dir('generated/license-assets')
+    }
+    buildTypes {
+        debug { minifyEnabled false }
+        release { minifyEnabled false }
+    }
+    packaging {
+        resources.excludes += ['META-INF/LICENSE.md', 'META-INF/LICENSE-notice.md']
+    }
+}
+
+tasks.register('copyLicenseAssets', Copy) {
+    from(rootProject.projectDir.parentFile) {
+        include 'LICENSE', 'NOTICE'
+    }
+    into layout.buildDirectory.dir('generated/license-assets')
+}
+tasks.named('preBuild').configure { dependsOn 'copyLicenseAssets' }
+
+dependencies {
+    implementation('dev.mobile:dadb:1.2.7') {
+        exclude group: 'org.junit.jupiter'
+        exclude group: 'org.junit.platform'
+        exclude group: 'org.junit.vintage'
+    }
+    implementation 'com.squareup.okio:okio:3.6.0'
+    coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.0.4'
+}
