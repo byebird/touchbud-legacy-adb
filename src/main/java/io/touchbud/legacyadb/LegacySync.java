@@ -19,6 +19,9 @@ final class LegacySync {
     private static final Charset ASCII = Charset.forName("US-ASCII");
     private LegacySync() {}
 
+    @FunctionalInterface interface Progress { void bytes(long count); }
+    private static final Progress NONE = count -> {};
+
     static int frameLimit(int negotiated, int requested) throws IOException {
         LegacyProtocol.requireMaxPayload(negotiated);
         if (requested != 512 && requested != 1024 && requested != 2048 && requested != 4096)
@@ -56,6 +59,11 @@ final class LegacySync {
 
     static void send(Source source, BufferedSink wire, BufferedSource reply, String path,
                      int mode, long modifiedMs, int limit) throws IOException {
+        send(source, wire, reply, path, mode, modifiedMs, limit, NONE);
+    }
+
+    static void send(Source source, BufferedSink wire, BufferedSource reply, String path,
+                     int mode, long modifiedMs, int limit, Progress progress) throws IOException {
         String stage = "SEND";
         long dataAcknowledged = 0;
         try {
@@ -68,6 +76,7 @@ final class LegacySync {
                 if (n <= 0 || data.size() != n) throw new IOException("Invalid source read");
                 record(wire, "DATA", (int)n, data, limit);
                 dataAcknowledged += n;
+                progress.bytes(dataAcknowledged);
             }
             stage = "DONE";
             record(wire, "DONE", (int)(modifiedMs / 1000), null, limit);
@@ -84,6 +93,11 @@ final class LegacySync {
 
     static void receive(Sink destination, BufferedSink wire, BufferedSource reply,
                         String path, int limit) throws IOException {
+        receive(destination, wire, reply, path, limit, NONE);
+    }
+
+    static void receive(Sink destination, BufferedSink wire, BufferedSource reply,
+                        String path, int limit, Progress progress) throws IOException {
         String stage = "RECV";
         long received = 0;
         try {
@@ -103,6 +117,7 @@ final class LegacySync {
                 reply.readFully(data, arg);
                 destination.write(data, arg);
                 received += arg;
+                progress.bytes(received);
             }
             destination.flush();
         } catch (IOException e) {
