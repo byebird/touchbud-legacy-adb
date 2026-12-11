@@ -1,6 +1,10 @@
 # Legacy ADB Tester for Android — experimental KitKat branch
 
-This experimental branch targets API 19. It is not a qualified release and must not be installed on a production display until installation and runtime behavior have been checked. The stable API 23 build remains on main.
+This experimental branch targets API 19. It is not a qualified release; use authorized test devices, not production displays. The API 23 preview remains on main.
+
+**Physical evidence (2026-12-11):** the published KitKat build installed and launched on an RK3188 Android 4.4.4 device, generated a report and reached RSA authorization. The key was not approved within 60 seconds; subsequent tests were not run. Complete Dalvik/library qualification remains pending. See [field results on main](https://github.com/byebird/touchbud-legacy-adb/blob/main/FIELD_TESTS.md).
+
+[Download KitKat preview APK](https://github.com/byebird/touchbud-legacy-adb/releases/download/android-tester-v0.1.0-preview/LegacyAdbTester-KitKat-debug.apk) · [SHA-256 checksums](https://github.com/byebird/touchbud-legacy-adb/releases/download/android-tester-v0.1.0-preview/SHA256SUMS.txt). The published APK was built from commit a2c593033ec57eb029e6b849543a290fa9bcdbb9; this documentation update does not rebuild it.
 
 An opt-in hardware qualification application for the **same Java source files** used by the desktop Maven library. The test harness is an Android adaptation of HardwareQualification.java; the adapter is compiled directly from the repository's src/main/java, not copied or reimplemented.
 
@@ -35,6 +39,6 @@ Install the APK on an authorized test device using its normal installation mecha
 
 The runner checks connection, device identity, shell output, verified push and independent pull, SHA-256, timeout, cancellation, reconnection and 100 sequential commands. It writes only uniquely named test files in /data/local/tmp and private local cache. Cleanup is attempted even after failure. Use a test device with adequate storage and stable power/network. Interruption by the operating system can leave temporary files; a failed cleanup is not a pass.
 
-Reports contain the source Git revision, Android host version, target model/version/SDK/ABI and test results. They omit network addresses, keys and serial numbers. Review reports before publication. A successful build alone is not a hardware test. A self-test on Android 6 can qualify both the Android client runtime and its local legacy daemon if the reported protocol/feature negotiation actually takes the legacy path.
+Reports contain the source Git revision, Android host version, target model/version/SDK/ABI and test results. They omit network addresses, keys and serial numbers. Review reports before publication. A successful build alone is not a hardware test. A successful self-test on Android 4.4 can qualify both the Android client runtime and its local legacy daemon if the reported protocol/feature negotiation actually takes the legacy path.
 
 Apache License 2.0. See the repository LICENSE and NOTICE.
