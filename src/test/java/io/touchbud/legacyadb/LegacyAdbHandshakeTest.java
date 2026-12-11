@@ -154,6 +154,16 @@ class LegacyAdbHandshakeTest {
                 while (request.size() < requestSize) {
                     Message packet = read(in);
                     assertEquals(WRTE, packet.command);
+                    assertTrue(packet.payload.length <= 1024);
+                    Buffer frame = new Buffer().write(packet.payload);
+                    String type = frame.readUtf8(4);
+                    int arg = frame.readIntLe();
+                    if ("SEND".equals(type) || "DATA".equals(type)) {
+                        assertEquals((long)arg, frame.size(), "record must not be split across WRTE packets");
+                    } else {
+                        assertEquals("DONE", type);
+                        assertEquals(0L, frame.size());
+                    }
                     request.write(packet.payload);
                     send(out, OKAY, 1, push.arg0, new byte[0]);
                 }
@@ -176,6 +186,7 @@ class LegacyAdbHandshakeTest {
                 while (getRequest.size() < 8 + path.length()) {
                     Message get = read(in);
                     assertEquals(WRTE, get.command);
+                    assertEquals(8 + path.length(), get.payload.length);
                     getRequest.write(get.payload);
                     send(out, OKAY, 2, pull.arg0, new byte[0]);
                 }
