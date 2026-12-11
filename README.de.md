@@ -24,6 +24,16 @@ Die Sicherheitsgrenzen älterer Betriebssysteme bleiben bestehen; der Adapter li
 
 — Balázs Szaradics, Gründer von Touchbud
 
+## Woher kommt dieses Projekt?
+
+[Touchbud](https://touchbud.com) entwickelt modulare Digital-Signage-Systeme und interaktive Informationslösungen: von zentral aktualisierten Plakaten und Videos über digitale Speisekarten, Produktkataloge und Leitsysteme bis hin zu Touchscreen-Infopoints. Fernverwaltung, Wartung und zuverlässige Inhaltsübertragung gehören ebenfalls zu unserer Arbeit.
+
+Im Alltag arbeiten wir mit Displays verschiedener Hersteller und Generationen. Legacy ADB entstand aus den technischen Herausforderungen, denen wir dabei begegnet sind. Wo sich vorhandene Hardware noch sicher und sinnvoll nutzen lässt, möchten wir ihre Nutzungsdauer verlängern, statt den Austausch zur Standardlösung zu machen.
+
+Diese Open-Source-Bibliothek ist ein eigenständiger, herstellerunabhängiger Beitrag. Sie erfordert weder ein Touchbud-Abonnement noch ein Benutzerkonto; die experimentellen Verbesserungen sind noch keine produktiven RemoteDroid-Funktionen.
+
+Projekthintergrund: [touchbud.com](https://touchbud.com).
+
 ## Hardware-Ergebnisse (11. Dezember 2026)
 
 | Gerät | Ergebnis |
