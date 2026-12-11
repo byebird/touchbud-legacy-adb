@@ -273,7 +273,7 @@ class LegacyAdbHandshakeTest {
         Path file = Files.write(temp.resolve("fixture.bin"), new byte[2048]);
         try (ServerSocket server = new ServerSocket(0, 1, InetAddress.getLoopbackAddress())) {
             FutureTask<Void> peer = runPeer(server, socket -> {
-                Message open = acceptService(socket, "sync:\\0", "device::\\0");
+                Message open = acceptService(socket, "sync:\0", "device::\0");
                 send(socket.getOutputStream(), OKAY, 1, open.arg0, new byte[0]);
                 assertEquals(WRTE, read(socket.getInputStream()).command);
                 assertEquals(-1, socket.getInputStream().read());
