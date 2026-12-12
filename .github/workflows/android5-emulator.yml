@@ -75,14 +75,34 @@ jobs:
           sdkmanager --install "platform-tools" "emulator" "$IMAGE"
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
           export PATH="$ANDROID_HOME/platform-tools:$PATH"
-          echo no | avdmanager create avd --force -n "legacy-api-$API" -k "$IMAGE"
-          nohup "$ANDROID_HOME/emulator/emulator" -avd "legacy-api-$API" -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect -port 5554 >emulator-results/boot.log 2>&1 &
-          timeout 240 adb -s emulator-5554 wait-for-device
-          for i in $(seq 1 90); do
-            if [[ "$(timeout 10 adb -s emulator-5554 shell getprop sys.boot_completed | tr -d '\r')" == 1 ]]; then break; fi
-            sleep 3
+          # Both avdmanager and the native emulator must resolve the same AVD home.
+          export ANDROID_USER_HOME="$RUNNER_TEMP/touchbud-android"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          unset ANDROID_SDK_HOME ANDROID_EMULATOR_HOME
+          export ANDROID_EMULATOR_HOME="$ANDROID_USER_HOME"
+          mkdir -p "$ANDROID_AVD_HOME"
+          name="legacy-api-$API"
+          printf 'no\n' | avdmanager create avd --force -n "$name" -k "$IMAGE" -p "$ANDROID_AVD_HOME/$name.avd"
+          avdmanager list avd | tee emulator-results/avdmanager-list.txt
+          "$ANDROID_HOME/emulator/emulator" -list-avds | tee emulator-results/emulator-list.txt
+          test -f "$ANDROID_AVD_HOME/$name.ini"
+          test -f "$ANDROID_AVD_HOME/$name.avd/config.ini"
+          grep -Fx "$name" emulator-results/emulator-list.txt
+          adb start-server
+          nohup "$ANDROID_HOME/emulator/emulator" -avd "$name" -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect -port 5554 >emulator-results/boot.log 2>&1 &
+          pid=$!
+          # Fail immediately if the emulator exits; retain the reason in the job log.
+          trap 'code=$?; if [[ $code -ne 0 ]]; then tail -n 100 emulator-results/boot.log || true; adb devices -l || true; fi; exit "$code"' EXIT
+          deadline=$((SECONDS + 600))
+          while (( SECONDS < deadline )); do
+            if ! kill -0 "$pid" 2>/dev/null; then
+              echo "Emulator exited before completing boot"
+              exit 1
+            fi
+            if [[ "$(timeout 10 adb -s emulator-5554 shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)" == 1 ]]; then break; fi
+            sleep 5
           done
-          test "$(adb -s emulator-5554 shell getprop sys.boot_completed | tr -d '\r')" = 1
+          test "$(timeout 10 adb -s emulator-5554 shell getprop sys.boot_completed | tr -d '\r')" = 1
           test "$(adb -s emulator-5554 shell getprop ro.build.version.sdk | tr -d '\r')" = "$API"
           adb -s emulator-5554 shell getprop ro.build.version.release | tee emulator-results/android-version.txt
       - name: Build and lint Android host APK (API 19+)
@@ -117,6 +137,7 @@ jobs:
             if [[ "$API" -lt 19 ]]; then echo "Host APK not supported below API 19; native target qualification only."; fi
             echo "A skipped test or missing image is not a PASS."
           } | tee -a emulator-results/status.txt >> "$GITHUB_STEP_SUMMARY"
+          if [[ -f emulator-results/boot.log ]]; then tail -n 100 emulator-results/boot.log || true; fi
           if [[ "$BOOT" == success ]]; then
             timeout 20 adb -s emulator-5554 logcat -d >emulator-results/logcat.txt 2>&1 || true
             timeout 10 adb -s emulator-5554 emu kill || true
