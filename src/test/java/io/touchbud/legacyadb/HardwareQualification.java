@@ -38,7 +38,24 @@ public final class HardwareQualification {
     }
 
     private Dadb connect(boolean offer) throws IOException {
-        return LegacyAdb.create(host, port, key, offer ? 60000 : 15000, offer, null);
+        // Retry only connection establishment, before issuing any operation.
+        // Never repeat a key offer or replay a file transfer.
+        for (int attempt = 1; ; attempt++) {
+            try {
+                return LegacyAdb.create(host, port, key, offer ? 60000 : 15000, offer, null);
+            } catch (java.net.SocketTimeoutException | java.net.SocketException | EOFException e) {
+                if (offer || attempt >= 3) throw e;
+                System.out.println("[CONNECT] transient " + e.getClass().getSimpleName()
+                        + "; retry " + (attempt + 1) + "/3");
+                try { Thread.sleep(1000L << (attempt - 1)); }
+                catch (InterruptedException stopped) {
+                    Thread.currentThread().interrupt();
+                    InterruptedIOException failure = new InterruptedIOException("connection retry interrupted");
+                    failure.initCause(stopped);
+                    throw failure;
+                }
+            }
+        }
     }
 
     @FunctionalInterface interface Check { void run() throws Exception; }
