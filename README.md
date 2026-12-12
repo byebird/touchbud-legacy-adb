@@ -34,7 +34,7 @@ This open-source library is a separate, vendor-independent contribution. It does
 
 Project background: [touchbud.com](https://touchbud.com).
 
-**Status:** 0.1.0 development snapshot. The implementation is derived from a field-tested adapter in a maintained device-management application. The extracted public snapshot passed all 11 opt-in physical hardware checks on an Amazon Fire TV Stick 4K Plus (Android 13), including verified 1, 10 and 50 MiB transfers, deadlines, cancellation and reconnection. It is not yet a qualified legacy-device release. GitHub Actions has verified the Maven build on Java 17, including the dadb ABI and loopback tests, and all ten dependency-free protocol regression checks. Independent legacy-device hardware qualification remains a release gate.
+**Status:** 1.0.0 RC1 (release candidate; not yet a stable release). The implementation is derived from a field-tested adapter in a maintained device-management application. The extracted public snapshot passed all 11 opt-in physical hardware checks on an Amazon Fire TV Stick 4K Plus (Android 13), including verified 1, 10 and 50 MiB transfers, deadlines, cancellation and reconnection. It is not yet a qualified legacy-device release. GitHub Actions has verified the Maven build on Java 17, including the dadb ABI and loopback tests, and all ten dependency-free protocol regression checks. Independent legacy-device hardware qualification remains a release gate.
 
 **Experimental hardware milestone (11 December 2026):** the updated desktop Java adapter passed [9/9 selected physical checks against Android 4.4.4 / RK3188](https://github.com/byebird/touchbud-legacy-adb/blob/experiment/android6-framed-sync/FIELD_TESTS.md#physical-android-444-target-qualification--2026-12-11), including verified 1 and 10 MiB native transfers in separate runs, timeout, cancellation and reconnection. The 10 MiB check completed in 725.385 s with a 4096-byte outgoing profile; all 27 automated tests passed on that experimental source. Android 6.0.1 loopback passed 11/11 on the checksum-corrected experimental tester; Android 13 passed 11/11 on an earlier public build. The 50 MiB KitKat run was blocked before transfer by network reachability; standalone API 19 host authorization and modern regression on the exact candidate remain open. No stable release or preview APK was replaced.
 
@@ -42,9 +42,11 @@ Project background: [touchbud.com](https://touchbud.com).
 
 The candidate [`1cc4560`](https://github.com/byebird/touchbud-legacy-adb/commit/1cc45603fb7bb33d19bfce010ad4e7fe9888324f) completed [CI run #13](https://github.com/byebird/touchbud-legacy-adb/actions/runs/48949552868): **21/21 available native ADB target profiles passed** (API 15–19 and 21–36), including verified 1/10/50 MiB transfers, deadlines, cancellation and reconnection. **17/17 APK builds and local simulated resume tests passed** (API 19 and 21–36). API 22 passed on retry after a Maven Central HTTP 429; API 14, 20 and 37 had no suitable emulator image. Windows/Linux verification and the Android APK build passed. The host APK supports API 19 and later; API 15–18 were tested as targets only. These are emulator results, not full physical-device certification. Real network-disconnect resume, exact-candidate physical regression and the remaining [release gates](RELEASE_CHECKLIST.md) are open.
 
+The 1.0.0 RC1 source uses the integrated emulator-qualified implementation; a new versioned APK must be built and verified before publication. See [RC1 release notes](docs/RELEASE_1.0.0_RC1.md).
+
 ## Quick start and hardware evidence
 
-**[Download the Android tester preview](https://github.com/byebird/touchbud-legacy-adb/releases/tag/android-tester-v0.1.0-preview)** · [Detailed field tests](FIELD_TESTS.md) · [Release checklist](RELEASE_CHECKLIST.md)
+**[Download the earlier Android tester preview (0.1.0)](https://github.com/byebird/touchbud-legacy-adb/releases/tag/android-tester-v0.1.0-preview)** · [Detailed field tests](FIELD_TESTS.md) · [Release checklist](RELEASE_CHECKLIST.md)
 
 | Download | Minimum host OS | Qualification status |
 | --- | --- | --- |
@@ -113,7 +115,7 @@ For another Maven project, after building and installing the local snapshot:
 <dependency>
   <groupId>io.touchbud</groupId>
   <artifactId>legacy-adb</artifactId>
-  <version>0.1.0-SNAPSHOT</version>
+  <version>1.0.0-rc.1</version>
 </dependency>
 ```
 

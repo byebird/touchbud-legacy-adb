@@ -3,12 +3,14 @@
 An opt-in hardware qualification application for the **same Java source files** used by the desktop Maven library. The test harness is an Android adaptation of HardwareQualification.java; the adapter is compiled directly from the repository's src/main/java, not copied or reimplemented.
 
 - Application ID: io.touchbud.legacyadb.tester
-- Android host: API 23 (Android 6.0) or newer. Android 6 runtime compatibility must be established by actual tests, not inferred from the minimum SDK.
+- Current source: 1.0.0 RC1, Android host API 19 (Android 4.4) or newer. The predecessor source passed local emulator resume tests on API 19 and 21–36. Physical exact-candidate qualification remains open.
 - Target: an explicitly authorized IPv4 TCP ADB endpoint on the local network or loopback.
 - Java 17, AGP 8.5.2, Gradle 8.7, compile SDK 34, core library desugaring 2.0.4.
 - Dependencies: dadb 1.2.7 and Okio 3.6.0, matching the desktop adapter.
 
-## Download the preview
+## Download the earlier 0.1.0 preview
+
+The new RC1 APK requires a fresh build. The links below are the original historical binaries, not RC1. See [release notes](../docs/RELEASE_1.0.0_RC1.md).
 
 - [Android 6+ / API 23 APK](https://github.com/byebird/touchbud-legacy-adb/releases/download/android-tester-v0.1.0-preview/LegacyAdbTester-debug.apk)
 - [Experimental Android 4.4 / API 19 APK](https://github.com/byebird/touchbud-legacy-adb/releases/download/android-tester-v0.1.0-preview/LegacyAdbTester-KitKat-debug.apk) — separate application ID and [source branch](https://github.com/byebird/touchbud-legacy-adb/tree/experiment/android-kitkat-api19).

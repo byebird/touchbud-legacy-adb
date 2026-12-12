@@ -27,7 +27,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.7'
-      - name: Build API 23 compatible debug APK
+      - name: Build API 19 compatible debug APK
         run: |
           if ! gradle -p android-tester --no-daemon assembleDebug lintDebug; then
             find android-tester/app/build -name lint-results-debug.txt -exec cat {} + || true

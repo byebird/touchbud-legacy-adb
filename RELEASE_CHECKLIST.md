@@ -2,6 +2,8 @@
 
 Status as of 2026-12-12. The repository and Android debug tester previews are public; this is not a declaration of production readiness or complete legacy compatibility. See [field evidence](FIELD_TESTS.md).
 
+Current version: **1.0.0 RC1**. Version metadata changed after the emulator-qualified predecessor; rerun the matrix and APK/JVM build before publishing this candidate. See [RC1 release notes](docs/RELEASE_1.0.0_RC1.md).
+
 ## Verified milestones
 
 - [x] Maven build with dadb/Okio, ABI and loopback tests; Windows and Ubuntu CI.

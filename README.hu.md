@@ -79,3 +79,5 @@ Touchbud / Feedex Ltd. · Balázs Szaradics MSc. · [touchbud.com](https://touch
 
 [A #13-as CI-futás](https://github.com/byebird/touchbud-legacy-adb/actions/runs/48949552868) eredménye: **21/21 elérhető natív ADB-célprofil** (API 15–19 és 21–36), valamint **17/17 APK-build és helyi, szimulált megszakítás utáni folytatási teszt** (API 19 és 21–36) sikeres. Az API 22 a Maven HTTP 429 utáni újrafuttatáson átment. Az API 14, 20 és 37 szinthez nem volt megfelelő emulátor. A Windows/Linux regresszió sikeres. Az API 15–18 csak ADB-célként tesztelt; a tesztelő alkalmazás API 19-től fut. Valódi hálózati megszakítással végzett folytatási teszt, a pontos kiadás fizikai regressziója és a [kiadási feltételek](RELEASE_CHECKLIST.md) még hátravannak.
 
+
+**Verzió:** 1.0.0 RC1 (kiadásra jelölt verzió, még nem stabil kiadás). [Kiadási jegyzetek](docs/RELEASE_1.0.0_RC1.md). A korábbi 0.1.0 APK-letöltések változatlanok.
