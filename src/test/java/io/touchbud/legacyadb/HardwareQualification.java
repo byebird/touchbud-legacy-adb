@@ -137,6 +137,17 @@ public final class HardwareQualification {
         }
     }
 
+    // Android 4.0 shells may lack the test/[ command or individual predicates.
+    // Require a successful listing of the existing scratch directory, then check
+    // the exact random basename, including directories and links, before writing.
+    private static void requireScratchAbsent(Dadb adb, String remote) throws IOException {
+        String listing = shell(adb, "ls -a /data/local/tmp && echo TOUCHBUD_LIST_OK");
+        String[] lines = listing.split("\\r?\\n");
+        require(lines.length > 0 && lines[lines.length - 1].equals("TOUCHBUD_LIST_OK"));
+        String basename = remote.substring(remote.lastIndexOf('/') + 1);
+        for (String token : listing.split("\\s+")) require(!token.equals(basename));
+    }
+
     private void transfer(int mib) throws Exception {
         Path source = Files.createTempFile("legacy-adb-source-", ".bin");
         Path returned = null;
@@ -150,7 +161,7 @@ public final class HardwareQualification {
             try (Dadb adb = connect(false)) {
                 require(shell(adb, "getprop ro.product.model").equalsIgnoreCase(expectedModel));
                 // Refuse to overwrite any existing path, even though a UUID collision is unlikely.
-                require(shell(adb, "if [ -f " + remote + " ] || [ -d " + remote + " ] || [ -L " + remote + " ]; then echo EXISTS; else echo FREE; fi").equals("FREE"));
+                requireScratchAbsent(adb, remote);
                 createdByTest = true;
                 System.out.printf("[TRANSFER] %d MiB: push and streamed SHA-256 verification; legacy frame limit %d bytes; deadline %d min%n", mib, frameLimit, transferTimeoutMinutes);
                 TransferMeter meter = new TransferMeter(Files.size(source));
@@ -174,8 +185,8 @@ public final class HardwareQualification {
             try {
                 if (createdByTest) try (Dadb adb = connect(false)) {
                     require(shell(adb, "getprop ro.product.model").equalsIgnoreCase(expectedModel));
-                    require(shell(adb, "rm -f " + remote + " && if [ -f " + remote + " ] || [ -d " + remote + " ] || [ -L " + remote
-                            + " ]; then echo PRESENT; else echo CLEAN; fi").equals("CLEAN"));
+                    require(shell(adb, "rm -f " + remote + " && echo REMOVED").equals("REMOVED"));
+                    requireScratchAbsent(adb, remote);
                 }
             } catch (Exception | AssertionError e) {
                 cleanup = new IOException("Remote test-file cleanup failed", e);
