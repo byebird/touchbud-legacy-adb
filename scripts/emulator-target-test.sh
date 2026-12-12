@@ -10,7 +10,19 @@ model="$(adb shell getprop ro.product.model | tr -d '\r')"
 test -n "$model"
 test -f "$HOME/.android/adbkey"
 test -f "$HOME/.android/adbkey.pub"
-mvn -B test-compile org.apache.maven.plugins:maven-dependency-plugin:3.8.1:build-classpath -Dmdep.outputFile=target/emulator-classpath.txt -DincludeScope=test
+# Maven Central sometimes rate-limits concurrent cold runners (HTTP 429).
+built=false
+for delay in 0 30 60; do
+  sleep "$delay"
+  if mvn -B -U test-compile org.apache.maven.plugins:maven-dependency-plugin:3.8.1:build-classpath -Dmdep.outputFile=target/emulator-classpath.txt -DincludeScope=test; then
+    built=true
+    break
+  fi
+done
+if [[ "$built" != true ]]; then
+  echo "Infrastructure: Maven dependency/build step failed" | tee emulator-results/native-infrastructure.txt
+  exit 1
+fi
 cp="target/classes:target/test-classes:$(cat target/emulator-classpath.txt)"
 # Disconnect the runner's ordinary ADB server before the independent Java client.
 # Do not change emulator authentication, enable an external listener, or offer a key.
