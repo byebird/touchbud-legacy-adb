@@ -1,4 +1,4 @@
-name: Android Lollipop emulator qualification
+name: Android 4+ emulator qualification
 on:
   push:
     branches: ['experiment/android5-emulator']
@@ -6,54 +6,123 @@ on:
       - 'android-tester/**'
       - 'src/main/**'
       - '.github/workflows/android5-emulator.yml'
-      - 'scripts/emulator-resume-test.sh'
+      - 'scripts/emulator-*.sh'
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
   emulator:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 55
     strategy:
       fail-fast: false
+      max-parallel: 6
       matrix:
-        api: [21, 22]
+        api: [14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
+      - uses: android-actions/setup-android@v3
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.7'
-      - name: Build and lint API 21 candidate
-        run: gradle -p android-tester --no-daemon assembleDebug lintDebug
-      - name: Prepare isolated Android emulator
+      - name: Discover available emulator system image
+        id: image
         env:
           API: ${{ matrix.api }}
         run: |
           set -euo pipefail
+          mkdir -p emulator-results
+          sdkmanager --list --include_obsolete > "$RUNNER_TEMP/sdk-packages.txt"
+          image="$(python3 - <<'PY'
+          import os,re
+          api=int(os.environ["API"])
+          pattern=rf"^\s*(system-images;android-{api};(default|google_apis);(x86|x86_64))\s*\|"
+          matches=set()
+          with open(os.environ["RUNNER_TEMP"]+"/sdk-packages.txt") as f:
+              for line in f:
+                  match=re.match(pattern,line)
+                  if match:
+                      matches.add(match.group(1))
+          prefer="x86" if api<=25 else "x86_64"
+          if matches:
+              print(sorted(matches,key=lambda s: (s.split(";")[2]!="default",s.split(";")[3]!=prefer,s))[0])
+          PY
+          )"
+          if [[ -z "$image" ]]; then
+            echo "availability=unavailable" >> "$GITHUB_OUTPUT"
+            echo "API $API: NOT RUN — no matching x86/x86_64 Android default or Google APIs image in SDK catalog." | tee emulator-results/status.txt >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "availability=available" >> "$GITHUB_OUTPUT"
+            echo "package=$image" >> "$GITHUB_OUTPUT"
+            echo "Selected image: $image" | tee emulator-results/image.txt
+          fi
+      - name: Install image and boot isolated emulator
+        id: boot
+        if: steps.image.outputs.availability == 'available'
+        env:
+          API: ${{ matrix.api }}
+          IMAGE: ${{ steps.image.outputs.package }}
+        run: |
+          set -euo pipefail
           test -e /dev/kvm
           sudo chown "$(id -u):$(id -g)" /dev/kvm
-          sdkmanager "platform-tools" "emulator" "system-images;android-${API};default;x86"
-          echo no | avdmanager create avd --force -n "legacy-api-${API}" -k "system-images;android-${API};default;x86"
-          mkdir -p emulator-results
-          nohup "$ANDROID_HOME/emulator/emulator" -avd "legacy-api-${API}" -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect -port 5554 >emulator-results/boot.log 2>&1 &
+          sdkmanager --install "platform-tools" "emulator" "$IMAGE"
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          export PATH="$ANDROID_HOME/platform-tools:$PATH"
+          echo no | avdmanager create avd --force -n "legacy-api-$API" -k "$IMAGE"
+          nohup "$ANDROID_HOME/emulator/emulator" -avd "legacy-api-$API" -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect -port 5554 >emulator-results/boot.log 2>&1 &
+          timeout 240 adb -s emulator-5554 wait-for-device
+          for i in $(seq 1 90); do
+            if [[ "$(timeout 10 adb -s emulator-5554 shell getprop sys.boot_completed | tr -d '\r')" == 1 ]]; then break; fi
+            sleep 3
+          done
+          test "$(adb -s emulator-5554 shell getprop sys.boot_completed | tr -d '\r')" = 1
+          test "$(adb -s emulator-5554 shell getprop ro.build.version.sdk | tr -d '\r')" = "$API"
+          adb -s emulator-5554 shell getprop ro.build.version.release | tee emulator-results/android-version.txt
+      - name: Build and lint Android host APK (API 19+)
+        id: apk
+        if: steps.boot.outcome == 'success' && matrix.api >= 19
+        run: gradle -p android-tester --no-daemon assembleDebug lintDebug
       - name: Run actual Android local resume qualification
+        id: resume
+        if: steps.apk.outcome == 'success'
         env:
           EXPECTED_API: ${{ matrix.api }}
         run: bash scripts/emulator-resume-test.sh
-      - name: Collect diagnostic logs
+      - name: Native Java ADB target qualification (all booted API levels)
+        id: native
+        if: always() && !cancelled() && steps.boot.outcome == 'success'
+        env:
+          EXPECTED_API: ${{ matrix.api }}
+        run: bash scripts/emulator-target-test.sh
+      - name: Report coverage and collect diagnostics
         if: always()
+        env:
+          API: ${{ matrix.api }}
+          IMAGE_STATUS: ${{ steps.image.outputs.availability }}
+          BOOT: ${{ steps.boot.outcome }}
+          APK: ${{ steps.apk.outcome }}
+          RESUME: ${{ steps.resume.outcome }}
+          NATIVE: ${{ steps.native.outcome }}
         run: |
           mkdir -p emulator-results
-          timeout 20 adb -s emulator-5554 logcat -d >emulator-results/logcat.txt 2>&1 || true
-          timeout 10 adb -s emulator-5554 emu kill || true
+          {
+            echo "API $API: image=$IMAGE_STATUS boot=$BOOT APK=$APK local-resume=$RESUME native-ADB=$NATIVE"
+            if [[ "$API" -lt 19 ]]; then echo "Host APK not supported below API 19; native target qualification only."; fi
+            echo "A skipped test or missing image is not a PASS."
+          } | tee -a emulator-results/status.txt >> "$GITHUB_STEP_SUMMARY"
+          if [[ "$BOOT" == success ]]; then
+            timeout 20 adb -s emulator-5554 logcat -d >emulator-results/logcat.txt 2>&1 || true
+            timeout 10 adb -s emulator-5554 emu kill || true
+          fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: android-api-${{ matrix.api }}-resume-report
+          name: android-api-${{ matrix.api }}-qualification
           path: emulator-results/
           if-no-files-found: warn
           retention-days: 30
