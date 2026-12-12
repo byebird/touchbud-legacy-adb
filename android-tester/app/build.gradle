@@ -16,7 +16,8 @@ android {
 
     defaultConfig {
         applicationId 'io.touchbud.legacyadb.tester'
-        minSdk 21
+        minSdk 19
+        multiDexEnabled true
         targetSdk 34
         versionCode 1
         versionName '0.1.0'
@@ -53,6 +54,7 @@ tasks.register('copyLicenseAssets', Copy) {
 tasks.named('preBuild').configure { dependsOn 'copyLicenseAssets' }
 
 dependencies {
+    implementation 'androidx.multidex:multidex:2.0.1'
     implementation('dev.mobile:dadb:1.2.7') {
         exclude group: 'org.junit.jupiter'
         exclude group: 'org.junit.platform'
