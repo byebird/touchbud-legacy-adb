@@ -1,6 +1,6 @@
 # Release checklist
 
-Status as of 2026-12-11. The repository and Android debug tester previews are public; this is not a declaration of production readiness or complete legacy compatibility. See [field evidence](FIELD_TESTS.md).
+Status as of 2026-12-12. The repository and Android debug tester previews are public; this is not a declaration of production readiness or complete legacy compatibility. See [field evidence](FIELD_TESTS.md).
 
 ## Verified milestones
 
@@ -11,16 +11,20 @@ Status as of 2026-12-11. The repository and Android debug tester previews are pu
 - [x] Physical API 19 installation, Dalvik startup, UI and authorization preflight; authorization not completed.
 - [x] Project attribution and Apache 2.0 LICENSE/NOTICE present.
 
-- [x] Experimental checksum-corrected framed SYNC candidate on physical Android 6.0.1 / API 23 Allwinner loopback: 11/11 checks, 1024-byte frame limit, native 1/10/50 MiB verified transfers and independent SHA-256 readback. Intermittent handshake retries remain observable.
+- [x] Experimental desktop Java adapter on Android 4.4.4 / RK3188: separate 1 and 10 MiB runs, each 9/9 selected checks passed, SHA-256 and cleanup verified.
+- [x] Experimental Android 6.0.1 loopback tester: 11/11 physical checks, including 1/10/50 MiB and 100 sequential shell commands.
+- [x] Experimental 10 MiB KitKat source: 27/27 automated tests and live transfer measurements.
+
+- [x] [Emulator CI #13](https://github.com/byebird/touchbud-legacy-adb/actions/runs/48949552868): 21/21 available native ADB profiles and 17/17 APK/local simulated resume tests; API 22 recovered after Maven HTTP 429. API 14, 20, 37 not run. This does not close physical or real-network interruption gates.
 
 ## Remaining qualification and release gates
 
 - [ ] Confirm rights to release the extracted code and preserve all applicable upstream and third-party notices.
 - [ ] Audit the exact public snapshot and full history for secrets, customer identifiers and private application content; run dependency and secret scans and resolve findings.
-- [ ] Verify independent public adapter handshake and shell against an authorized physical legacy target, including normal authorization and refusal handling.
-- [ ] Complete authorized physical API 19 host qualification; carry the framed SYNC and checksum correction into the separate KitKat build and verify API 19 compatibility. API 23 loopback is qualified for the specific candidate above. Add clearer authorization preflight feedback.
-- [ ] Expand native legacy 1/10/50 MiB SHA-256 qualification beyond the successful API 23 loopback run: authorized API 19 target and additional vendors. Source checksum unavailable for the earlier embedded 3,525,228-byte push.
-- [ ] Test additional frame profiles (4096 next; 512/2048 as needed), forced transfer disconnect and cleanup, and repeat connection stability measurements. The API 23 run passed 100 sequential shell commands, deadline/cancellation and reconnect checks; those are not 100 independent TCP connections.
+- [ ] Repeat verified legacy handshake and shell on the exact release candidate; complete authorization/refusal coverage. Experimental desktop KitKat handshake and shell already passed.
+- [ ] Complete standalone physical API 19 host qualification and repeat API 23 on release candidate; add a separate authorization preflight and clearer pending/denied/timeout feedback.
+- [ ] Complete 50 MiB KitKat transfer and repeat 1/10/50 MiB on the release candidate; source checksum unavailable for the embedded adapter's recorded 3,525,228-byte push. Local disk copy and HTTP transfer results do not satisfy this gate.
+- [ ] Forced transfer disconnect and exact-release-candidate regression; sequential shell, timeout, cancellation, reconnection and cleanup already passed on experimental KitKat and Android 6.
 - [ ] Repeat modern-target regression against the exact release candidate and record model, firmware, transport and results across additional vendors.
 - [ ] Verify release-candidate provenance, licenses and dependency inventory; confirm private vulnerability reporting is enabled before a stable release.
 - [ ] Optional: namespace ownership and signed source/documentation publication to Maven Central after verification.
