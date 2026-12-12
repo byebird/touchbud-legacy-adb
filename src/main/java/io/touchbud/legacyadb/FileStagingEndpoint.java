@@ -93,7 +93,18 @@ public final class FileStagingEndpoint implements ResumableTransfer.Endpoint {
                 missing += m.length(i);
         }
         // Reserve room for assembly, missing chunks, and one temporary chunk replacement.
-        if (Files.getFileStore(root).getUsableSpace() < m.size() + missing + m.chunkSize())
+        // Android core-library desugaring does not implement Files.getFileStore()
+        // on older releases (SecurityException: getFileStore). The default local
+        // filesystem supports File.getUsableSpace() on all supported Android hosts.
+        // Preserve the NIO capacity query for non-default filesystem providers.
+        long usable;
+        if (root.getFileSystem().equals(FileSystems.getDefault())) {
+            usable = root.toFile().getUsableSpace();
+        } else {
+            usable = Files.getFileStore(root).getUsableSpace();
+        }
+        // Zero/unknown capacity fails closed; never skip the reservation check.
+        if (usable < m.size() + missing + m.chunkSize())
             throw new IOException("insufficient staging space");
         if (!Files.exists(dir, NOFOLLOW_LINKS)) {
             Files.createDirectory(dir);
