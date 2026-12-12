@@ -480,7 +480,10 @@ public final class LegacyAdb {
             this.features = features;
             this.shellV2 = features.contains("shell_v2");
             // Some daemons advertise features but still use a small transport buffer.
-            this.pacedPush = features.isEmpty() || maxPayloadSize <= 4096;
+            // Checksum-required protocol peers can advertise shell_v2 and large payloads.
+            // Use exact-length framed SYNC for those peers as well; modern checksum-optional peers keep dadb.
+            this.pacedPush = Integer.compareUnsigned(version, 0x01000001) < 0
+                    || features.isEmpty() || maxPayloadSize <= 4096;
         }
 
         private <T> T runWithTimeout(long timeoutNanos, Operation<T> operation) throws IOException {
