@@ -1,0 +1,60 @@
+name: Publish emulator-qualified Android tester preview 0.1.0 preview 2
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/publish-tester-preview-2.yml']
+  workflow_dispatch:
+permissions:
+  actions: read
+  contents: write
+concurrency:
+  group: publish-android-tester-preview-v010-2
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      SOURCE_SHA: 1cc45603fb7bb33d19bfce010ad4e7fe9888324f
+    steps:
+      - name: Verify the exact candidate and original APK artifact
+        shell: bash
+        run: |
+          set -euo pipefail
+          for run in 48949552868 48949552893 48949552916; do
+            test "$(gh run view "$run" --json conclusion --jq .conclusion)" = success
+            test "$(gh run view "$run" --json headSha --jq .headSha)" = "$SOURCE_SHA"
+          done
+          mkdir -p dist
+          gh run download 48949552916 --name legacy-adb-android-tester --dir dist
+          (cd dist && sha256sum -c SHA256SUMS.txt)
+          test -s dist/LegacyAdbTester-debug.apk
+      - name: Publish new immutable prerelease
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag=android-tester-v0.1.0-preview.2
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "Release already exists; not overwriting it."
+            exit 0
+          fi
+          cat > notes.md <<'NOTES'
+          Touchbud Legacy ADB — emulator-qualified Android tester preview 2
+
+          - Android host minimum API 19 (Android 4.4); APK version name remains 0.1.0.
+          - Exact source: 1cc45603fb7bb33d19bfce010ad4e7fe9888324f. Original APK from successful CI run 48949552916; checksum included.
+          - Emulator matrix run 48949552868: 21/21 available native ADB target profiles passed (API 15–19, 21–36); 17/17 APK builds and local simulated resume tests passed (API 19, 21–36). API 22 passed on retry after Maven HTTP 429. No suitable images for API 14, 20, 37.
+          - Windows and Linux regression run 48949552893 passed.
+          - Includes framed SYNC improvements, verified transfers, Android-compatible staging space check, and experimental resumable staging.
+          - Debug-signed qualification preview only. Physical qualification of the exact candidate, real network interruption resume and remaining security/release gates are open. Not a production RemoteDroid feature. Use only authorized test devices.
+          - Apache-2.0; source and notices in this repository. https://touchbud.com
+
+          The original preview remains available unchanged.
+          NOTES
+          gh release create "$tag" dist/LegacyAdbTester-debug.apk dist/SHA256SUMS.txt \
+            --target "$SOURCE_SHA" \
+            --title "Legacy ADB Android Tester 0.1.0 — emulator-qualified preview 2" \
+            --prerelease --notes-file notes.md
+          gh release view "$tag" --json url,assets,isPrerelease
