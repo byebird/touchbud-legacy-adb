@@ -202,7 +202,9 @@ public final class HardwareQualification {
             try {
                 if (createdByTest) try (Dadb adb = connect(false)) {
                     require(shell(adb, "getprop ro.product.model").equalsIgnoreCase(expectedModel));
-                    require(shell(adb, "rm -f " + remote + " && echo REMOVED").equals("REMOVED"));
+                    // Older toolbox shells can omit or alter the echo marker.
+                    // The independent directory listing below is the actual deletion proof.
+                    shell(adb, "rm " + remote);
                     requireScratchAbsent(adb, remote);
                 }
             } catch (Exception | AssertionError e) {
