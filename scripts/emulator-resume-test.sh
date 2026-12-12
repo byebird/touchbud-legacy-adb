@@ -5,6 +5,8 @@ export ANDROID_SERIAL=emulator-5554
 : "${EXPECTED_API:?Expected emulator API required}"
 pkg=io.touchbud.legacyadb.tester
 mkdir -p emulator-results
+# Preserve the app exception and UI diagnostics on failure, before native ADB restarts.
+trap 'rc=$?; if [[ $rc -ne 0 ]]; then timeout 20 adb logcat -d -s LegacyAdbTester:E AndroidRuntime:E >emulator-results/resume-errors.txt 2>&1 || true; cat emulator-results/resume-errors.txt || true; fi' EXIT
 timeout 240 adb wait-for-device
 for i in $(seq 1 90); do
   if [[ "$(timeout 10 adb shell getprop sys.boot_completed | tr -d '\r')" == 1 ]]; then break; fi
@@ -21,7 +23,9 @@ adb shell am start -W -n "$pkg/.MainActivity"
 # Use the actual UI button rather than a test-only API that bypasses app startup.
 coords=""
 for i in $(seq 1 12); do
-  if timeout 20 adb shell uiautomator dump /sdcard/legacy-ui.xml && adb pull /sdcard/legacy-ui.xml emulator-results/ui.xml; then
+  # Older system images may report a successful dump to an unavailable SD card.
+  # The shell-owned scratch directory does not depend on external storage mounts.
+  if timeout 20 adb shell uiautomator dump /data/local/tmp/legacy-ui.xml && adb pull /data/local/tmp/legacy-ui.xml emulator-results/ui.xml; then
     coords="$(python3 - <<'PY'
 import re, xml.etree.ElementTree as ET
 for node in ET.parse("emulator-results/ui.xml").iter("node"):
