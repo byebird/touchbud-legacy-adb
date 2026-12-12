@@ -12,7 +12,9 @@ param(
     [switch]$InstallPrerequisites,
     [string]$Workspace = (Join-Path $env:LOCALAPPDATA 'TouchbudLegacyAdb\source'),
     [ValidateRange(1,50)][int[]]$SizesMiB = @(1,10,50),
-    [ValidateRange(1,1000)][int]$Iterations = 100
+    [ValidateRange(1,1000)][int]$Iterations = 100,
+    [ValidateSet(512,1024,2048,4096)][int]$LegacyFrameLimit = 1024,
+    [ValidateRange(1,45)][int]$TransferTimeoutMinutes = 10
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
@@ -120,8 +122,16 @@ try {
     $generateFlag = $GenerateKey.IsPresent.ToString().ToLowerInvariant()
     $sizeString = $SizesMiB -join ','
     Write-Host 'Starting explicit target qualification. Approve an ADB prompt only if expected.'
-    & $java -cp $cp io.touchbud.legacyadb.HardwareQualification $TargetHost $Port $keyPath $ExpectedModel $offerFlag $generateFlag $sizeString $Iterations $commit $report
-    $result = $LASTEXITCODE
+    # Windows PowerShell may wrap native stderr as ErrorRecord objects.
+    # Preserve the Java diagnostic and exit code rather than terminating on stderr.
+    $previousPreference = $ErrorActionPreference
+    try {
+        $ErrorActionPreference = 'Continue'
+        & $java -cp $cp io.touchbud.legacyadb.HardwareQualification $TargetHost $Port $keyPath $ExpectedModel $offerFlag $generateFlag $sizeString $Iterations $commit $report $LegacyFrameLimit $TransferTimeoutMinutes 2>&1 | ForEach-Object { $_.ToString() }
+        $result = $LASTEXITCODE
+    } finally {
+        $ErrorActionPreference = $previousPreference
+    }
     Write-Host "Local report: $report"
     if ($result -ne 0) { throw "Hardware qualification failed (exit $result). Inspect the local report." }
     Write-Host 'Hardware qualification passed. Review the report before committing or sharing.'

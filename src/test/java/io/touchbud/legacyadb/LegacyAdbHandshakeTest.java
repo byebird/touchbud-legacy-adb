@@ -133,12 +133,16 @@ class LegacyAdbHandshakeTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"match", "mismatch", "file"})
+    @ValueSource(strings = {"match", "mismatch", "file", "progress"})
     @Timeout(12)
     void verifiesUploadedBytesThroughLegacySync(String variant, @TempDir Path temp) throws Exception {
         boolean matches = !variant.equals("mismatch");
-        byte[] sent = bytes("transfer fixture");
-        byte[] received = matches ? sent : bytes("changed fixture!");
+        // Full paced frames followed by a short nonzero tail expose checksum
+        // contamination from bytes left in the reused backing array.
+        byte[] sent = new byte[1016 * 3 + 64];
+        new java.util.Random(23).nextBytes(sent);
+        byte[] received = sent.clone();
+        if (!matches) received[received.length - 1] ^= 0x55;
         assertEquals(sent.length, received.length);
         Path file = Files.write(temp.resolve("fixture.txt"), sent);
         String path = "/data/local/tmp/fixture.txt";
@@ -148,22 +152,38 @@ class LegacyAdbHandshakeTest {
                 OutputStream out = socket.getOutputStream();
                 Message push = acceptService(socket, "sync:\0", "device::\0");
                 send(out, OKAY, 1, push.arg0, new byte[0]);
-                Buffer request = new Buffer();
+                Buffer fileBytes = new Buffer();
                 String destination = path + ",420";
-                int requestSize = 24 + destination.length() + sent.length;
-                while (request.size() < requestSize) {
+                int dataFrames = 0;
+                boolean sawSend = false;
+                while (true) {
                     Message packet = read(in);
                     assertEquals(WRTE, packet.command);
-                    request.write(packet.payload);
+                    assertTrue(packet.payload.length <= 1024);
+                    Buffer frame = new Buffer().write(packet.payload);
+                    String type = frame.readUtf8(4);
+                    int arg = frame.readIntLe();
+                    if ("SEND".equals(type)) {
+                        assertFalse(sawSend);
+                        assertEquals((long)arg, frame.size());
+                        assertEquals(destination, frame.readUtf8());
+                        sawSend = true;
+                    } else if ("DATA".equals(type)) {
+                        assertTrue(sawSend);
+                        assertEquals((long)arg, frame.size(), "record must not be split across WRTE packets");
+                        assertEquals(dataFrames < 3 ? 1016 : 64, arg);
+                        fileBytes.write(frame, arg);
+                        dataFrames++;
+                        if (variant.equals("progress")) Thread.sleep(250);
+                    } else {
+                        assertEquals("DONE", type);
+                        assertEquals(0L, frame.size());
+                    }
                     send(out, OKAY, 1, push.arg0, new byte[0]);
+                    if ("DONE".equals(type)) break;
                 }
-                assertEquals("SEND", request.readUtf8(4));
-                assertEquals(destination, request.readUtf8(request.readIntLe()));
-                assertEquals("DATA", request.readUtf8(4));
-                assertArrayEquals(sent, request.readByteArray(request.readIntLe()));
-                assertEquals("DONE", request.readUtf8(4));
-                request.readIntLe();
-                assertTrue(request.exhausted());
+                assertEquals(4, dataFrames);
+                assertArrayEquals(sent, fileBytes.readByteArray());
                 send(out, WRTE, 1, push.arg0, bytes("OKAY\0\0\0\0"));
                 assertEquals(OKAY, read(in).command);
                 finishSync(in, out, push.arg0, 1);
@@ -176,6 +196,7 @@ class LegacyAdbHandshakeTest {
                 while (getRequest.size() < 8 + path.length()) {
                     Message get = read(in);
                     assertEquals(WRTE, get.command);
+                    assertEquals(8 + path.length(), get.payload.length);
                     getRequest.write(get.payload);
                     send(out, OKAY, 2, pull.arg0, new byte[0]);
                 }
@@ -201,6 +222,10 @@ class LegacyAdbHandshakeTest {
                     // Check before disconnecting so transport shutdown cannot hide a leak.
                     Files.delete(file);
                     Files.delete(returned);
+                } else if (variant.equals("progress")) {
+                    String expected = okio.ByteString.of(sent).sha256().hex();
+                    assertEquals(expected, LegacyAdb.pushVerified(adb, timeout, Duration.ofMillis(800),
+                            file.toFile(), path, 0644, 0, 1024, (phase, count) -> {}));
                 } else if (matches) {
                     String expected = okio.ByteString.of(sent).sha256().hex();
                     assertEquals(expected, LegacyAdb.pushVerified(adb, timeout, file.toFile(), path, 0644, 0));
@@ -240,6 +265,40 @@ class LegacyAdbHandshakeTest {
                 peer.get(3, TimeUnit.SECONDS);
             }
         }
+    }
+
+    @Test
+    @Timeout(12)
+    void idleDeadlineClosesStalledSync(@TempDir Path temp) throws Exception {
+        Path file = Files.write(temp.resolve("fixture.bin"), new byte[2048]);
+        try (ServerSocket server = new ServerSocket(0, 1, InetAddress.getLoopbackAddress())) {
+            FutureTask<Void> peer = runPeer(server, socket -> {
+                Message open = acceptService(socket, "sync:\0", "device::\0");
+                send(socket.getOutputStream(), OKAY, 1, open.arg0, new byte[0]);
+                assertEquals(WRTE, read(socket.getInputStream()).command);
+                assertEquals(-1, socket.getInputStream().read());
+            });
+            try (Dadb adb = LegacyAdb.create(server.getInetAddress().getHostAddress(), server.getLocalPort(), null)) {
+                SocketTimeoutException error = assertThrows(SocketTimeoutException.class,
+                        () -> LegacyAdb.pushVerified(adb, Duration.ofSeconds(4), Duration.ofMillis(500),
+                                file.toFile(), "/data/local/tmp/fixture.bin", 0600, 0, 1024, (phase, count) -> {}));
+                assertEquals("no transfer progress", error.getCause().getMessage());
+                assertThrows(IOException.class, () -> LegacyAdb.runWithTimeout(
+                        adb, Duration.ofSeconds(1), connection -> fail("closed connection reused")));
+                peer.get(3, TimeUnit.SECONDS);
+            }
+        }
+    }
+
+    @Test
+    void profileSelectionNeverExceedsQualifiedMaximum() {
+        var slow = new LinkResilience.LinkSample(80, 120, 300, 3);
+        var fast = new LinkResilience.LinkSample(1, 5, 12, 3);
+        assertEquals(4096, LinkResilience.recommendFrame(slow, 4096));
+        assertEquals(1024, LinkResilience.recommendFrame(slow, 1024));
+        assertEquals(512, LinkResilience.recommendFrame(slow, 512));
+        assertEquals(1024, LinkResilience.recommendFrame(fast, 4096));
+        assertThrows(IllegalArgumentException.class, () -> LinkResilience.recommendFrame(slow, 8192));
     }
 
     @Test
@@ -329,11 +388,18 @@ class LegacyAdbHandshakeTest {
         if (header.length != 24) throw new EOFException("ADB header truncated");
         ByteBuffer b = ByteBuffer.wrap(header).order(ByteOrder.LITTLE_ENDIAN);
         int cmd = b.getInt(), arg0 = b.getInt(), arg1 = b.getInt(), size = b.getInt();
-        b.getInt(); // checksum may be skipped by modern protocol
+        int checksum = b.getInt();
         assertEquals(~cmd, b.getInt());
         if (size < 0 || size > 1_048_576) throw new IOException("invalid fixture payload");
         byte[] payload = in.readNBytes(size);
         if (payload.length != size) throw new EOFException("ADB packet truncated");
+        // The fixture advertises classic 0x01000000. Its peer must send
+        // correct checksums on every legacy WRTE, including short tails.
+        if (cmd == WRTE) {
+            int expected = 0;
+            for (byte value : payload) expected += value & 0xff;
+            assertEquals(expected, checksum, "wire checksum must cover exactly the transmitted bytes");
+        }
         return new Message(cmd, arg0, arg1, payload);
     }
 

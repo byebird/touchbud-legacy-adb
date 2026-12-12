@@ -1,6 +1,6 @@
 # Release checklist
 
-Status as of 2026-12-11. The repository and Android debug tester previews are public; this is not a declaration of production readiness or complete legacy compatibility. See [field evidence](FIELD_TESTS.md).
+Status as of 2026-12-12. The repository and Android debug tester previews are public; this is not a declaration of production readiness or complete legacy compatibility. See [field evidence](FIELD_TESTS.md).
 
 ## Verified milestones
 
@@ -15,6 +15,8 @@ Status as of 2026-12-11. The repository and Android debug tester previews are pu
 - [x] Experimental Android 6.0.1 loopback tester: 11/11 physical checks, including 1/10/50 MiB and 100 sequential shell commands.
 - [x] Experimental 10 MiB KitKat source: 27/27 automated tests and live transfer measurements.
 
+- [x] [Emulator CI #13](https://github.com/byebird/touchbud-legacy-adb/actions/runs/48949552868): 21/21 available native ADB profiles and 17/17 APK/local simulated resume tests; API 22 recovered after Maven HTTP 429. API 14, 20, 37 not run. This does not close physical or real-network interruption gates.
+
 ## Remaining qualification and release gates
 
 - [ ] Confirm rights to release the extracted code and preserve all applicable upstream and third-party notices.
@@ -27,6 +29,16 @@ Status as of 2026-12-11. The repository and Android debug tester previews are pu
 - [ ] Verify release-candidate provenance, licenses and dependency inventory; confirm private vulnerability reporting is enabled before a stable release.
 - [ ] Optional: namespace ownership and signed source/documentation publication to Maven Central after verification.
 
+## Unstable-network qualification
+
+See [resilient transfer design](docs/UNSTABLE_NETWORKS.md).
+
+- [ ] Verify progress-aware idle and fixed hard deadlines on physical legacy hardware.
+- [ ] Validate bounded reconnect with trusted keys, expected identity and no write replay.
+- [ ] Validate authenticated link measurements and qualified frame recommendations.
+- [ ] Qualify the implemented resumable coordinator and JVM reference endpoint (manifest, verified chunks, atomic publication, explicit cleanup); implement authenticated Android/RemoteDroid endpoint, capability negotiation, session quotas, durable commit state, automatic retention/expiry and physical interruption tests before deployment.
+- [ ] Integrate qualified behavior into RemoteDroid; expose phase/progress and distinct offline, stalled and verified states.
+
 ## Upstream contribution
 
-Before proposing patches to dadb, reproduce each issue against its current upstream branch. If fixed already, document the result and do not duplicate the patch. Otherwise submit separate minimal fixes for banner parsing, classic shell behavior, and acknowledged writes, with tests. Include no customer information or private application code unrelated to the issue.
+Before proposing patches to dadb, reproduce each issue against its current upstream branch. If fixed already, document the result and do not duplicate the patch. Otherwise submit separate minimal fixes for banner parsing, classic shell behavior, acknowledged writes, and partial-array checksum handling, with tests. Include no customer information or private application code unrelated to the issue.

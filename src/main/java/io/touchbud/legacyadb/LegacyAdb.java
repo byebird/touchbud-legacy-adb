@@ -6,6 +6,7 @@ import java.util.logging.Logger;
 import java.io.File;
 import java.io.IOException;
 import java.io.InterruptedIOException;
+import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.net.InetSocketAddress;
@@ -24,11 +25,13 @@ import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.regex.Pattern;
 
 import dadb.AdbConnection;
 import dadb.AdbKeyPair;
 import dadb.AdbMessage;
+import dadb.AdbMessageQueue;
 import dadb.AdbReader;
 import dadb.AdbShellResponse;
 import dadb.AdbShellStream;
@@ -73,11 +76,12 @@ public final class LegacyAdb {
     private static final Bridges BRIDGES = Bridges.resolve();
 
     private static final class Bridges {
-        final Method adbWriter, localId, remoteId, nextMessage;
+        final Method adbWriter, localId, remoteId;
+        final Field messageQueue;
 
-        private Bridges(Method adbWriter, Method localId, Method remoteId, Method nextMessage) {
+        private Bridges(Method adbWriter, Method localId, Method remoteId, Field messageQueue) {
             this.adbWriter = adbWriter; this.localId = localId;
-            this.remoteId = remoteId;   this.nextMessage = nextMessage;
+            this.remoteId = remoteId;   this.messageQueue = messageQueue;
         }
 
         static Bridges resolve() {
@@ -85,11 +89,17 @@ public final class LegacyAdb {
                 return new Bridges(one("access$getAdbWriter$p", AdbStreamImpl.class),
                                    one("access$getLocalId$p", AdbStreamImpl.class),
                                    one("access$getRemoteId$p", AdbStreamImpl.class),
-                                   one("access$nextMessage", AdbStreamImpl.class, int.class));
+                                   queueField());
             } catch (Throwable t) {
                 LOG.warning("dadb legacy-pacing ABI unavailable; legacy pushes will fail safely: " + t);
                 return null;
             }
+        }
+
+        private static Field queueField() throws NoSuchFieldException {
+            Field field = AdbStreamImpl.class.getDeclaredField("messageQueue");
+            field.setAccessible(true);
+            return field;
         }
 
         private static Method one(String name, Class<?>... args) throws NoSuchMethodException {
@@ -166,25 +176,135 @@ public final class LegacyAdb {
      */
     public static String pushVerified(Dadb adb, Duration timeout, File source, String remotePath,
                                       int mode, long lastModifiedMs) throws IOException {
+        return pushVerified(adb, timeout, source, remotePath, mode, lastModifiedMs, LegacySync.DEFAULT_FRAME);
+    }
+
+    /** Select a maximum complete SYNC record size on legacy targets only.
+     * Modern transfers continue to use the pinned dadb path.
+     */
+    public static String pushVerified(Dadb adb, Duration timeout, File source, String remotePath,
+                                      int mode, long lastModifiedMs, int legacyFrameLimit) throws IOException {
+        return pushVerified(adb, timeout, source, remotePath, mode, lastModifiedMs, legacyFrameLimit, (phase, bytes) -> {});
+    }
+
+    /** Legacy DATA progress is acknowledged on push and written to the sink on pull.
+     * Modern transfers report phase boundaries only. The observer runs on the operation
+     * thread; keep it fast and nonblocking. A full byte count alone is not final success.
+     */
+    @FunctionalInterface public interface TransferObserver {
+        void progress(String phase, long bytes);
+    }
+
+    public static String pushVerified(Dadb adb, Duration timeout, File source, String remotePath,
+                                      int mode, long lastModifiedMs, int legacyFrameLimit,
+                                      TransferObserver observer) throws IOException {
+        return pushVerified(adb, timeout, null, source, remotePath, mode, lastModifiedMs, legacyFrameLimit, observer);
+    }
+
+    /** Opt-in idle deadline for framed legacy SYNC, in addition to the absolute deadline.
+     * Only actual acknowledged/received file bytes or a new phase refresh the idle clock.
+     * Modern transports do not expose this progress; use the existing hard-deadline API.
+     */
+    public static String pushVerified(Dadb adb, Duration timeout, Duration idleTimeout, File source, String remotePath,
+                                      int mode, long lastModifiedMs, int legacyFrameLimit,
+                                      TransferObserver observer) throws IOException {
+        LegacySync.frameLimit(4096, legacyFrameLimit);
+        Objects.requireNonNull(observer, "observer");
         Objects.requireNonNull(source, "source");
         Objects.requireNonNull(remotePath, "remotePath");
         // dadb 1.2.7 writes path lengths as character counts before sending UTF-8 bytes.
         if (remotePath.trim().isEmpty() || !isPrintableAscii(remotePath)) {
             throw new IllegalArgumentException("verified transfer requires a non-blank printable ASCII path");
         }
-        return runWithTimeout(adb, timeout, connection -> {
+        return runTransfer(adb, timeout, idleTimeout, observer, (connection, progress) -> {
             ByteString sent;
+            progress.progress("PUSH", 0);
             try (HashingSource hashing = HashingSource.sha256(Okio.source(source))) {
-                connection.push(hashing, remotePath, mode, lastModifiedMs);
+                if (connection instanceof LegacyDadb client && client.pacedPush) {
+                    client.pushLegacy(hashing, remotePath, mode, lastModifiedMs, legacyFrameLimit, n -> progress.progress("PUSH", n));
+                } else {
+                    connection.push(hashing, remotePath, mode, lastModifiedMs);
+                }
                 sent = hashing.hash();
             }
+            progress.progress("VERIFY_PULL", 0);
             try (HashingSink hashing = HashingSink.sha256(Okio.blackhole())) {
-                connection.pull(hashing, remotePath);
+                if (connection instanceof LegacyDadb client && client.pacedPush) {
+                    client.pullLegacy(hashing, remotePath, legacyFrameLimit, n -> progress.progress("VERIFY_PULL", n));
+                } else {
+                    connection.pull(hashing, remotePath);
+                }
                 if (!sent.equals(hashing.hash())) {
                     throw new IOException("Uploaded file did not match its SHA-256 on read-back");
                 }
             }
             return sent.hex();
+        });
+    }
+
+    /** Independent pull with explicit outgoing legacy SYNC frame limit and byte progress.
+     * Incoming DATA record sizes remain controlled by the daemon.
+     */
+    public static void pullFile(Dadb adb, Duration timeout, File destination, String remotePath,
+                                int legacyFrameLimit, TransferObserver observer) throws IOException {
+        pullFile(adb, timeout, null, destination, remotePath, legacyFrameLimit, observer);
+    }
+
+    public static void pullFile(Dadb adb, Duration timeout, Duration idleTimeout, File destination, String remotePath,
+                                int legacyFrameLimit, TransferObserver observer) throws IOException {
+        LegacySync.frameLimit(4096, legacyFrameLimit);
+        Objects.requireNonNull(observer, "observer");
+        Objects.requireNonNull(destination, "destination");
+        if (remotePath == null || remotePath.trim().isEmpty() || !isPrintableAscii(remotePath))
+            throw new IllegalArgumentException("pull requires a non-blank printable ASCII path");
+        runTransfer(adb, timeout, idleTimeout, observer, (connection, progress) -> {
+            progress.progress("INDEPENDENT_PULL", 0);
+            try (Sink sink = Okio.sink(destination)) {
+                if (connection instanceof LegacyDadb client && client.pacedPush) {
+                    client.pullLegacy(sink, remotePath, legacyFrameLimit,
+                            n -> progress.progress("INDEPENDENT_PULL", n));
+                } else {
+                    connection.pull(sink, remotePath);
+                }
+            }
+            return null;
+        });
+    }
+
+    @FunctionalInterface private interface ObservedOperation<T> {
+        T run(Dadb adb, TransferObserver observer) throws IOException;
+    }
+
+    private static long positiveNanos(Duration duration) {
+        Objects.requireNonNull(duration, "duration");
+        if (duration.isZero() || duration.isNegative()) throw new IllegalArgumentException("deadline must be positive");
+        try { return duration.toNanos(); }
+        catch (ArithmeticException overflow) { return Long.MAX_VALUE; }
+    }
+
+    private static <T> T runTransfer(Dadb adb, Duration hard, Duration idle, TransferObserver observer,
+                                     ObservedOperation<T> operation) throws IOException {
+        if (idle == null) return runWithTimeout(adb, hard, c -> operation.run(c, observer));
+        long hardNanos = positiveNanos(hard), idleNanos = positiveNanos(idle);
+        if (idleNanos > hardNanos) throw new IllegalArgumentException("idle deadline exceeds absolute deadline");
+        if (!(adb instanceof LegacyDadb client) || !client.pacedPush)
+            throw new IllegalArgumentException("idle deadline requires framed legacy SYNC progress");
+        AtomicLong lastProgress = new AtomicLong(System.nanoTime());
+        return client.runWithTimeout(hardNanos, idleNanos, lastProgress, c -> {
+            // Callbacks are serialized on this operation thread.
+            TransferObserver tracked = new TransferObserver() {
+                private String phase;
+                private long bytes;
+                @Override public void progress(String next, long count) {
+                    if (!next.equals(phase) || count > bytes) {
+                        phase = next;
+                        bytes = count;
+                        lastProgress.set(System.nanoTime());
+                    }
+                    observer.progress(next, count);
+                }
+            };
+            return operation.run(c, tracked);
         });
     }
 
@@ -360,10 +480,18 @@ public final class LegacyAdb {
             this.features = features;
             this.shellV2 = features.contains("shell_v2");
             // Some daemons advertise features but still use a small transport buffer.
-            this.pacedPush = features.isEmpty() || maxPayloadSize <= 4096;
+            // Checksum-required protocol peers can advertise shell_v2 and large payloads.
+            // Use exact-length framed SYNC for those peers as well; modern checksum-optional peers keep dadb.
+            this.pacedPush = Integer.compareUnsigned(version, 0x01000001) < 0
+                    || features.isEmpty() || maxPayloadSize <= 4096;
         }
 
         private <T> T runWithTimeout(long timeoutNanos, Operation<T> operation) throws IOException {
+            return runWithTimeout(timeoutNanos, 0, null, operation);
+        }
+
+        private <T> T runWithTimeout(long timeoutNanos, long idleNanos, AtomicLong lastProgress,
+                                     Operation<T> operation) throws IOException {
             if (Thread.currentThread().isInterrupted()) {
                 throw new InterruptedIOException("ADB operation interrupted before starting");
             }
@@ -376,9 +504,24 @@ public final class LegacyAdb {
                 Thread worker = new Thread(task, "legacy-adb-operation");
                 worker.setDaemon(true);
                 long started = System.nanoTime();
+                if (lastProgress != null) lastProgress.set(started);
                 worker.start();
                 try {
-                    return task.get(timeoutNanos - (System.nanoTime() - started), TimeUnit.NANOSECONDS);
+                    while (true) {
+                        long now = System.nanoTime();
+                        long hardLeft = timeoutNanos - (now - started);
+                        long idleLeft = lastProgress == null ? Long.MAX_VALUE : idleNanos - (now - lastProgress.get());
+                        long remaining = Math.min(hardLeft, idleLeft);
+                        if (remaining <= 0) {
+                            if (task.isDone()) return task.get();
+                            throw new TimeoutException(hardLeft <= 0 ? "absolute deadline" : "no transfer progress");
+                        }
+                        try { return task.get(remaining, TimeUnit.NANOSECONDS); }
+                        catch (TimeoutException expired) {
+                            // Acknowledgements may have moved the idle deadline during this wait.
+                            // Recompute both deadlines; the absolute deadline never moves.
+                        }
+                    }
                 } catch (TimeoutException cause) {
                     closeQuietly(socket);
                     task.cancel(true);
@@ -456,6 +599,10 @@ public final class LegacyAdb {
                 return;
             }
 
+            pushLegacy(source, remotePath, mode, lastModifiedMs, LegacySync.DEFAULT_FRAME);
+        }
+
+        private PacedStream openLegacySync(int frameLimit) throws IOException {
             if (BRIDGES == null) {
                 throw new IOException("legacy pacing is unavailable; check the pinned dadb version");
             }
@@ -464,18 +611,54 @@ public final class LegacyAdb {
                 closeQuietly(stream);
                 throw new IOException("dadb stream type does not support legacy pacing");
             }
-            AdbSyncStream sync;
             try {
-                sync = new AdbSyncStream(new PacedStream((AdbStreamImpl) stream, maxPayloadSize));
-            } catch (IOException e) {
-
+                return new PacedStream((AdbStreamImpl) stream, frameLimit);
+            } catch (IOException | RuntimeException e) {
                 closeQuietly(stream);
                 throw e;
             }
+        }
+
+        private void pushLegacy(okio.Source source, String path, int mode, long modifiedMs,
+                                int requestedFrame) throws IOException {
+            pushLegacy(source, path, mode, modifiedMs, requestedFrame, n -> {});
+        }
+
+        private void pushLegacy(okio.Source source, String path, int mode, long modifiedMs,
+                                int requestedFrame, LegacySync.Progress progress) throws IOException {
+            int frame = LegacySync.frameLimit(maxPayloadSize, requestedFrame);
+            PacedStream stream = null;
+            boolean success = false;
             try {
-                sync.send(source, remotePath, mode, lastModifiedMs);
+                stream = openLegacySync(frame);
+                LegacySync.send(source, stream.getSink(), stream.getSource(), path, mode, modifiedMs, frame, progress);
+                stream.getSink().writeUtf8("QUIT").writeIntLe(0).flush();
+                success = true;
             } finally {
-                closeQuietly(sync);
+                // A failed native SYNC session is not safe to reuse. Never retry
+                // a partially written file automatically and never send QUIT
+                // on a broken transport.
+                if (!success) closeQuietly(socket);
+                closeQuietly(stream);
+            }
+        }
+
+        private void pullLegacy(okio.Sink sink, String path, int requestedFrame) throws IOException {
+            pullLegacy(sink, path, requestedFrame, n -> {});
+        }
+
+        private void pullLegacy(okio.Sink sink, String path, int requestedFrame, LegacySync.Progress progress) throws IOException {
+            int frame = LegacySync.frameLimit(maxPayloadSize, requestedFrame);
+            PacedStream stream = null;
+            boolean success = false;
+            try {
+                stream = openLegacySync(frame);
+                LegacySync.receive(sink, stream.getSink(), stream.getSource(), path, frame, progress);
+                stream.getSink().writeUtf8("QUIT").writeIntLe(0).flush();
+                success = true;
+            } finally {
+                if (!success) closeQuietly(socket);
+                closeQuietly(stream);
             }
         }
 
@@ -488,7 +671,8 @@ public final class LegacyAdb {
         }
 
         @Override public void pull(okio.Sink sink, String remotePath) throws IOException {
-            Dadb.DefaultImpls.pull(this, sink, remotePath);
+            if (pacedPush) pullLegacy(sink, remotePath, LegacySync.DEFAULT_FRAME);
+            else Dadb.DefaultImpls.pull(this, sink, remotePath);
         }
 
         @Override public AdbSyncStream openSync() throws IOException {
@@ -537,9 +721,20 @@ public final class LegacyAdb {
             String line = String.format("link: protocol 0x%08x, max payload %d bytes, features %s",
                     version, maxPayloadSize, features.isEmpty() ? "none announced" : features);
 
-            if (pacedPush) line += BRIDGES == null ? ", paced push UNAVAILABLE" : ", paced push";
+            if (pacedPush) line += BRIDGES == null ? ", paced push UNAVAILABLE" : ", paced push, framed SYNC v1";
             return line;
         }
+    }
+
+    // Only read after a peer CLSE has been observed. Never wait for diagnostic
+    // data on an otherwise open stream; the operation deadline still applies.
+    static String readQueuedSyncFailure(BufferedSource source) throws IOException {
+        if (!source.request(8)) return null;
+        String id = source.readUtf8(4);
+        int length = source.readIntLe();
+        if (!"FAIL".equals(id)) return null;
+        if (length < 0 || length > 4096) throw new IOException("Invalid SYNC FAIL length");
+        return source.readUtf8(length);
     }
 
     private static final class PacedStream implements AdbStream {
@@ -553,27 +748,40 @@ public final class LegacyAdb {
 
             final AdbWriter writer;
             final int localId, remoteId;
+            final AdbMessageQueue queue;
             try {
                 writer = (AdbWriter) BRIDGES.adbWriter.invoke(null, inner);
                 localId = (Integer) BRIDGES.localId.invoke(null, inner);
                 remoteId = (Integer) BRIDGES.remoteId.invoke(null, inner);
+                queue = (AdbMessageQueue) BRIDGES.messageQueue.get(inner);
             } catch (ReflectiveOperationException e) {
                 throw new IOException("cannot reach dadb's stream writer", e);
             }
-            final Method nextMessage = BRIDGES.nextMessage;
 
             final LegacyProtocol.PacedSender sender = new LegacyProtocol.PacedSender(
                     maxPayloadSize, (packet, length) -> {
-                writer.writeWrite(localId, remoteId, packet, 0, length);
+                // dadb 1.2.7 computes the checksum over the entire byte array,
+                // not the offset/length slice. A reused pacing buffer can retain
+                // stale bytes from a previous frame. Pass exactly the wire bytes
+                // so short final DATA, DONE and QUIT frames have valid checksums.
+                byte[] exact = length == packet.length ? packet : java.util.Arrays.copyOf(packet, length);
+                writer.writeWrite(localId, remoteId, exact, 0, exact.length);
                 try {
-                    // A missing acknowledgement means the stream closed or failed.
-                    return nextMessage.invoke(null, inner, Constants.CMD_OKAY) != null;
-                } catch (InvocationTargetException e) {
-                    Throwable cause = e.getCause();
-                    if (cause instanceof IOException) throw (IOException) cause;
-                    throw new IOException("the device never acknowledged a packet", cause);
-                } catch (IllegalAccessException e) {
-                    throw new IOException("cannot wait for the device", e);
+                    // Unlike dadb's nextMessage bridge, take() does not discard the
+                    // stream queues when CLSE arrives. A previously queued WRTE
+                    // may contain the daemon's SYNC FAIL packet.
+                    return awaitOkay(queue, localId) != null;
+                } catch (AdbStreamClosed closed) {
+                    try {
+                        String reason = readQueuedSyncFailure(inner.getSource());
+                        if (reason != null) {
+                            throw new IOException("Remote SYNC FAIL: " + reason, closed);
+                        }
+                    } catch (IOException diagnostic) {
+                        if (diagnostic.getCause() == closed) throw diagnostic;
+                        closed.addSuppressed(diagnostic);
+                    }
+                    throw closed;
                 }
             });
             this.sink = Okio.buffer(new Sink() {
@@ -602,6 +810,10 @@ public final class LegacyAdb {
                     sender.flush();
                 }
             });
+        }
+
+        private static AdbMessage awaitOkay(AdbMessageQueue queue, int localId) throws IOException {
+            return queue.take(localId, Constants.CMD_OKAY);
         }
 
         @Override public BufferedSource getSource() { return inner.getSource(); }

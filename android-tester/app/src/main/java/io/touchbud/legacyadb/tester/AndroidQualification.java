@@ -25,11 +25,13 @@ public final class AndroidQualification {
     private final PrintWriter report;
     private final File cache;
     private final Consumer<String> progress;
+    private final int frameLimit;
+    private boolean daemonChanged;
     private int failures;
     private int passes;
 
     AndroidQualification(String host, int port, AdbKeyPair key, boolean allowOffer,
-                                  String expectedModel, PrintWriter report, File cache, Consumer<String> progress) {
+                                  String expectedModel, PrintWriter report, File cache, Consumer<String> progress, int frameLimit) {
         this.host = host;
         this.port = port;
         this.key = key;
@@ -38,10 +40,26 @@ public final class AndroidQualification {
         this.report = report;
         this.cache = cache;
         this.progress = progress;
+        this.frameLimit = frameLimit;
     }
 
     private Dadb connect(boolean offer) throws IOException {
-        return LegacyAdb.create(host, port, key, offer ? 60000 : 15000, offer, null);
+        try {
+            return LegacyAdb.create(host, port, key, offer ? 60000 : 15000, offer, null);
+        } catch (java.net.SocketTimeoutException first) {
+            // Retry a transient transport timeout once, never an authorization prompt
+            // or rejection. The first socket is already closed by the adapter.
+            if (offer || Thread.currentThread().isInterrupted()) throw first;
+            Log.w("LegacyAdbTester", "Connection timeout; one fresh connection attempt", first);
+            report.println("Diagnostic: transient connection timeout; one retry (no key offer).");
+            report.flush();
+            try {
+                return LegacyAdb.create(host, port, key, 15000, false, null);
+            } catch (IOException second) {
+                second.addSuppressed(first);
+                throw second;
+            }
+        }
     }
 
     @FunctionalInterface interface Check { void run() throws Exception; }
@@ -106,22 +124,28 @@ public final class AndroidQualification {
         }
     }
 
-    private void transfer(int mib) throws Exception {
+    private void transfer(int mib, int mode, boolean shortName) throws Exception {
         File source = File.createTempFile("legacy-adb-source-", ".bin", cache);
         File returned = null;
         boolean createdByTest = false;
         Throwable primary = null;
-        String remote = "/data/local/tmp/legacy-adb-qualification-" + UUID.randomUUID() + ".bin";
+        String beforeDaemon = null;
+        String nonce = UUID.randomUUID().toString();
+        String remote = "/data/local/tmp/" + (shortName
+                ? "tbq-" + nonce.replace("-", "").substring(0, 20)
+                : "legacy-adb-qualification-" + nonce) + ".bin";
         try {
             returned = File.createTempFile("legacy-adb-returned-", ".bin", cache);
             payload(source, mib);
             String expected = sha(source);
             try (Dadb adb = connect(false)) {
+                require(shell(adb, "getprop ro.product.model").equalsIgnoreCase(expectedModel));
+                beforeDaemon = daemonPid(adb);
                 // Refuse to overwrite any existing path, even though a UUID collision is unlikely.
                 require(shell(adb, "if [ -e " + remote + " ]; then echo EXISTS; else echo FREE; fi").equals("FREE"));
                 createdByTest = true;
                 String digest = LegacyAdb.pushVerified(adb, Duration.ofMinutes(10),
-                        source, remote, 0600, System.currentTimeMillis());
+                        source, remote, mode, System.currentTimeMillis(), frameLimit);
                 require(expected.equalsIgnoreCase(digest));
                 File destination = returned;
                 LegacyAdb.runWithTimeout(adb, Duration.ofMinutes(10), c -> {
@@ -139,6 +163,16 @@ public final class AndroidQualification {
             Exception cleanup = null;
             try {
                 if (createdByTest) try (Dadb adb = connect(false)) {
+                    require(shell(adb, "getprop ro.product.model").equalsIgnoreCase(expectedModel));
+                    String afterDaemon = daemonPid(adb);
+                    if (beforeDaemon != null && afterDaemon != null && !beforeDaemon.equals(afterDaemon)) {
+                        daemonChanged = true;
+                        report.println("Diagnostic: adbd PID changed during transfer; further tests stopped.");
+                        report.flush();
+                        progress.accept("adbd restarted; stopping tests after cleanup.");
+                    } else if (beforeDaemon == null || afterDaemon == null) {
+                        report.println("Diagnostic: adbd process identity unavailable.");
+                    }
                     require(shell(adb, "rm -f " + remote + " && if [ -e " + remote
                             + " ]; then echo PRESENT; else echo CLEAN; fi").equals("CLEAN"));
                 }
@@ -157,11 +191,26 @@ public final class AndroidQualification {
                     else cleanup.addSuppressed(e);
                 }
             }
+            if (daemonChanged && primary == null && cleanup == null) {
+                cleanup = new IOException("adbd changed during transfer");
+            }
             if (cleanup != null) {
                 if (primary != null) primary.addSuppressed(cleanup);
                 else throw cleanup;
             }
         }
+    }
+
+    private static String daemonPid(Dadb adb) throws IOException {
+        // Old toolbox and modern toybox both report PID as the second column.
+        for (String line : shell(adb, "ps").split("\\r?\\n")) {
+            String[] fields = line.trim().split("\\s+");
+            if (fields.length < 2) continue;
+            String name = fields[fields.length - 1];
+            if (("adbd".equals(name) || name.endsWith("/adbd")) && fields[1].matches("[0-9]+"))
+                return fields[1];
+        }
+        return null;
     }
 
     private static void deleteLocal(File file) throws IOException {
@@ -235,8 +284,21 @@ public final class AndroidQualification {
                     require(shell(adb, "echo LEGACY_ADB_OK").equals("LEGACY_ADB_OK"));
                 }
             });
-            for (int size : sizes) test("Verified push / independent pull / SHA-256 / cleanup (" + size + " MiB)",
-                    () -> transfer(size));
+            boolean classic = link.get().contains("paced push");
+            report.println("Diagnostic: selected legacy frame limit " + frameLimit + " bytes including header.");
+            boolean transferFailed = false;
+            for (int size : sizes) {
+                if (transferFailed || daemonChanged) {
+                    row("Verified transfer (" + size + " MiB)", "SKIP", System.nanoTime(), "previous transfer failed");
+                    continue;
+                }
+                boolean passed = test("Verified push / independent pull / SHA-256 / cleanup (" + size + " MiB)",
+                        () -> transfer(size, 0600, classic));
+                transferFailed = !passed;
+            }
+            // Never run an automatic frame-size sweep against a daemon that
+            // may restart. A separate operator-selected run is required.
+            if (!daemonChanged) {
             boolean sleep = test("Sleep command preflight", () -> {
                 try (Dadb adb = connect(false)) {
                     require(shell(adb, "sleep 1 && echo SLEEP_OK").equals("SLEEP_OK"));
@@ -256,6 +318,9 @@ public final class AndroidQualification {
                     }
                 }
             });
+            } else {
+                report.println("SKIP: remaining shell/timeout/cancellation checks after observed adbd restart.");
+            }
         }
         report.println();
         if (info.get() != null) {
@@ -272,7 +337,7 @@ public final class AndroidQualification {
             }
         }
         String result = "Result: " + (failures == 0 && ready ? "PASS" : "FAIL")
-                + " (" + passes + " passed, " + failures + " failed; dependent tests omitted after preflight failure)";
+                + " (" + passes + " passed, " + failures + " failed; dependent tests may be skipped after preflight or transfer failure)";
         report.println(result);
         progress.accept(result);
         report.flush();

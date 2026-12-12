@@ -38,6 +38,10 @@ Project background: [touchbud.com](https://touchbud.com).
 
 **Experimental hardware milestone (11 December 2026):** the updated desktop Java adapter passed [9/9 selected physical checks against Android 4.4.4 / RK3188](https://github.com/byebird/touchbud-legacy-adb/blob/experiment/android6-framed-sync/FIELD_TESTS.md#physical-android-444-target-qualification--2026-12-11), including verified 1 and 10 MiB native transfers in separate runs, timeout, cancellation and reconnection. The 10 MiB check completed in 725.385 s with a 4096-byte outgoing profile; all 27 automated tests passed on that experimental source. Android 6.0.1 loopback passed 11/11 on the checksum-corrected experimental tester; Android 13 passed 11/11 on an earlier public build. The 50 MiB KitKat run was blocked before transfer by network reachability; standalone API 19 host authorization and modern regression on the exact candidate remain open. No stable release or preview APK was replaced.
 
+## Emulator qualification — 12 December 2026
+
+The candidate [`1cc4560`](https://github.com/byebird/touchbud-legacy-adb/commit/1cc45603fb7bb33d19bfce010ad4e7fe9888324f) completed [CI run #13](https://github.com/byebird/touchbud-legacy-adb/actions/runs/48949552868): **21/21 available native ADB target profiles passed** (API 15–19 and 21–36), including verified 1/10/50 MiB transfers, deadlines, cancellation and reconnection. **17/17 APK builds and local simulated resume tests passed** (API 19 and 21–36). API 22 passed on retry after a Maven Central HTTP 429; API 14, 20 and 37 had no suitable emulator image. Windows/Linux verification and the Android APK build passed. The host APK supports API 19 and later; API 15–18 were tested as targets only. These are emulator results, not full physical-device certification. Real network-disconnect resume, exact-candidate physical regression and the remaining [release gates](RELEASE_CHECKLIST.md) are open.
+
 ## Quick start and hardware evidence
 
 **[Download the Android tester preview](https://github.com/byebird/touchbud-legacy-adb/releases/tag/android-tester-v0.1.0-preview)** · [Detailed field tests](FIELD_TESTS.md) · [Release checklist](RELEASE_CHECKLIST.md)
@@ -72,7 +76,7 @@ The original embedded adapter and extracted public Java library share implementa
 
 The 1 MiB check was 39.6% shorter in the second run, not a controlled benchmark. Each check includes PUSH, streamed SHA-256 verification, independent PULL and cleanup. The 10 MiB run recorded 241.859 s PUSH, 232.971 s verification and 249.113 s independent PULL. Live byte counts, percentage and throughput now work on the experimental branch. The selected frame limit controls outgoing frames; incoming DATA sizes are daemon-controlled.
 
-The main branch and published preview binaries do not yet include all experimental changes. See the [complete experimental field notes](https://github.com/byebird/touchbud-legacy-adb/blob/experiment/android6-framed-sync/FIELD_TESTS.md).
+The previous published preview binaries predate the emulator-qualified candidate. See the [complete experimental field notes](https://github.com/byebird/touchbud-legacy-adb/blob/experiment/android6-framed-sync/FIELD_TESTS.md).
 
 ## What it fixes
 
@@ -81,6 +85,7 @@ The main branch and published preview binaries do not yet include all experiment
 | Early daemons omit the `features=` field in the connection banner | Accepts the connection and treats feature negotiation as absent. |
 | Devices without `shell_v2` do not recognize the newer shell service | Uses the classic `shell:` request for single commands. |
 | Early daemons advertise a small maximum payload (often 4 KiB) | Waits for each file-transfer acknowledgement, even when the daemon advertises optional features. |
+| Classic SYNC frame boundaries and partial-buffer checksums | Framed SYNC v1 sends complete bounded records and passes exact-length arrays to the pinned dadb writer for checksum-required peers. |
 | A sync stream closes or refuses an acknowledgement | Aborts the transfer instead of continuing to send data. |
 | Local file handles remain open after dadb File-based transfers | Closes owned file sources and sinks explicitly on both legacy and modern paths. |
 | An incompatible dadb version lacks required internal symbols | Rejects legacy file transfers explicitly instead of silently disabling pacing. |
@@ -194,7 +199,7 @@ An interrupted or failed verification can leave the destination changed.
 - **Client**: Java/JVM 17; Android integration requires a compatible build toolchain and support for dadb's Java library APIs. For Android host versions lacking `java.util.Base64`, configure core-library desugaring and test the actual runtime; the host and target requirements are distinct.
 - **Target**: Android devices that expose authorized classic TCP ADB. Capability depends on the daemon and firmware. A USB-only device, a device that exposes only wireless pairing, or a recovery build that exposes only sideload requires a different transport or service.
 - **Shell results:** prefer `LegacyAdb.shellResult()`. Its exit code is empty for classic shell, whose output may include stderr. Shell v2 returns separate output and an exit code from 0 to 255. Interactive `openShell()` requires shell v2. The inherited `Dadb.shell()` API retains its synthetic zero for classic-shell compatibility.
-- **Transfers:** use the public `push()` methods for the paced legacy path. Raw streams and direct `openSync()` are not paced by this adapter. Other dadb methods are delegated; they are not all guaranteed on legacy targets.
+- **Transfers:** use the public `push()` methods for the paced legacy path. Legacy `push()` and `pull()` use framed SYNC v1. Raw streams and direct `openSync()` are not paced by this adapter. Other dadb methods are delegated; they are not all guaranteed on legacy targets.
 - **Operations:** the initial socket connection and authorization have deadlines. Operations on an established connection have a deadline when run through `runWithTimeout`.
 - This is not a wireless-debugging pairing client, device-discovery scanner, security bypass, firmware flasher or remote-control server. It does not enable TCP ADB, acquire credentials or grant permissions.
 - Because the adapter uses internal dadb ABI symbols, the pinned version and ABI regression test are part of its compatibility contract.
@@ -223,9 +228,9 @@ The runner checks the handshake, identity, shell output, verified push and indep
 
 The local `target/hardware-report-*.md` records the source commit, hardware metadata and individual PASS/FAIL results. Review before sharing; nothing is automatically uploaded. The recorded Android 13 pass is available in [FIELD_TESTS.md](FIELD_TESTS.md#2026-12-11--public-artifact-on-physical-android-13). A modern device pass does not replace tests against legacy targets.
 
-## Android hardware tester (API 23+)
+## Android hardware tester (API 19+)
 
-The [Android tester](android-tester/README.md) compiles the same public adapter source files into a separate APK, with an explicit target, opt-in ADB key offer, fixed qualification checks and local report export. It can test an authorized local daemon via loopback or another private-LAN device. Download the [versioned preview and checksums](https://github.com/byebird/touchbud-legacy-adb/releases/tag/android-tester-v0.1.0-preview), or build through the [Android tester APK workflow](https://github.com/byebird/touchbud-legacy-adb/actions/workflows/android-tester.yml). For API 19 use the separate [experimental KitKat branch](https://github.com/byebird/touchbud-legacy-adb/tree/experiment/android-kitkat-api19). The corrected experimental API 23 tester passed 11/11 physical loopback checks; the published preview APK predates those fixes.
+The [Android tester](android-tester/README.md) compiles the same public adapter source files into a separate APK, with an explicit target, opt-in ADB key offer, fixed qualification checks and local report export. It can test an authorized local daemon via loopback or another private-LAN device. Download the [versioned preview and checksums](https://github.com/byebird/touchbud-legacy-adb/releases/tag/android-tester-v0.1.0-preview), or build through the [Android tester APK workflow](https://github.com/byebird/touchbud-legacy-adb/actions/workflows/android-tester.yml). The integrated candidate supports API 19+; the previous published preview has separate APKs. The corrected experimental API 23 tester passed 11/11 physical loopback checks; the published preview APK predates those fixes.
 
 ## Upstream
 
@@ -243,4 +248,4 @@ Please retain the applicable copyright and attribution notices when redistributi
 
 Apache License 2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
 
-[Experimental unstable-network resilience roadmap and API status](https://github.com/byebird/touchbud-legacy-adb/blob/experiment/android6-framed-sync/docs/UNSTABLE_NETWORKS.md) — progress-aware deadlines, bounded reconnect, link measurement and qualified profile selection; resumable staging has an experimental coordinator and JVM reference endpoint; Android/RemoteDroid transport and physical qualification remain open.
+[Experimental unstable-network resilience roadmap and API status](docs/UNSTABLE_NETWORKS.md) — progress-aware deadlines, bounded reconnect, link measurement and qualified profile selection; resumable staging has an experimental coordinator and JVM reference endpoint; Android/RemoteDroid transport and physical qualification remain open.

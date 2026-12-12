@@ -74,3 +74,8 @@ Apache License 2.0 · [LICENSE](LICENSE) · [NOTICE](NOTICE)
 Touchbud / Feedex Ltd. · Balázs Szaradics MSc. · [touchbud.com](https://touchbud.com)
 
 [Instabile Netzwerke – experimentelle APIs und Entwicklungsplan](https://github.com/byebird/touchbud-legacy-adb/blob/experiment/android6-framed-sync/docs/UNSTABLE_NETWORKS.md) – adaptive Fristen, Wiederverbindung, Messung und qualifizierte Paketprofile; ein experimenteller Koordinator und JVM-Referenzendpunkt für fortsetzbare Übertragungen sind implementiert; Android/RemoteDroid-Integration und Hardware-Qualifikation stehen noch aus.
+
+## Emulator-Qualifikation — 12. Dezember 2026
+
+[CI-Lauf #13](https://github.com/byebird/touchbud-legacy-adb/actions/runs/48949552868): **21/21 verfügbare native ADB-Zielprofile** (API 15–19 und 21–36) sowie **17/17 APK-Builds und lokale Fortsetzungstests** mit simulierter Unterbrechung (API 19 und 21–36) bestanden. API 22 bestand nach erneutem Start wegen Maven HTTP 429. Für API 14, 20 und 37 fehlte ein passendes Emulator-Image. Windows- und Linux-Regressionstests bestanden. API 15–18 wurden nur als ADB-Ziele getestet; die Host-App benötigt API 19+. Reale Netzwerkunterbrechungen, Hardware-Regression mit dem exakten Kandidaten und [Freigabekriterien](RELEASE_CHECKLIST.md) bleiben offen.
+

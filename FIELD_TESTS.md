@@ -141,6 +141,238 @@ The public implementation retains the core compatibility mechanisms but extends 
 See [RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md) for remaining gates. Public reports omit customer identifiers, network addresses, device IDs, credentials and private repository links.
 
 
+## Physical Android 6.0.1 / API 23 host and loopback target (2026-12-11)
+
+Operator-provided output from the Android preview built at
+`c61fcfb691258eee86f281d783282d33fa3244aa`. ARM64 Allwinner test board,
+legacy protocol 0x01000000, negotiated payload 4096 bytes, no advertised
+features, paced push. An initial run timed out during the first CNXN read.
+A subsequent directly started run completed 7 of 11 checks successfully.
+
+- PASS: handshake and identity, sleep preflight, timeout, reconnect after
+  timeout, cancellation, reconnect after cancellation, 100 sequential shell
+  commands (10,463 ms; not 100 independent TCP connections).
+- FAIL: classic shell check timed out during a fresh connection handshake,
+  not during interpretation of the command output.
+- FAIL: 1, 10 and 50 MiB verified transfers, all during native SYNC push after
+  exactly 93 acknowledged protocol bytes; independent pull and SHA-256
+  comparison did not execute. No test payload remained visible in the
+  subsequent temporary-directory listing. Local file copy tests are
+  separately successful and are not native ADB transfers.
+
+The 93 bytes are consistent with the SEND header and full destination
+specification; they do not represent 93 bytes of file content. The cause
+of the peer close remains unverified. The experimental Android 6 branch
+uses short unique names and mode 0644 for synthetic classic-target test
+files, compares both name lengths and 0600/0644 on transfer failure,
+retries a transient connection timeout once without a new key offer, and
+attempts to retain a queued SYNC FAIL reason before stream cleanup.
+Regression tests cover the pinned queue ABI, bounded FAIL decoding and
+the 93-byte early-close case. CI and a new physical run are required before
+claiming a fix; no device authorization settings are changed.
+
+
+### Android 6 framed SYNC experiment
+
+A follow-up build (`9f2cfc7eeafa0f898ad5457f86a92b36c7b07efa`) returned
+8 PASS / 2 FAIL on the 1 and 10 MiB profile (50 MiB not selected). Both
+transfers and all four short/long path and 0600/0644 diagnostic combinations
+failed while waiting for an ADB acknowledgement with EOFException.
+The test recovered from several initial connection timeouts using its one
+retry. The board subsequently reported an adbd PID change; kernel init
+reported service exit status 255 and automatic restart. This is evidence of
+a daemon exit, not proof of a crash mechanism or causal attribution to a
+particular packet. No new tombstone was reported.
+
+Experimental implementation on this branch:
+- Native SYNC v1 SEND and RECV requests combine header and path; each DATA
+  record contains header plus data and fits the selected ADB WRTE limit.
+- Select 512 / 1024 / 2048 / 4096-byte maximum complete record (including
+  eight-byte header), capped at the negotiated maximum. Default 1024.
+- Keep per-packet acknowledgement, normal DONE/OKAY and successful QUIT
+  exchange. Preserve bounded FAIL reason when available and record transfer
+  phase and acknowledged file bytes; close failed transports, do not replay
+  a partially written transfer.
+- Keep the modern dadb path and full SHA-256 readback. Revalidate target model
+  before scratch writes and cleanup; observe daemon identity when possible.
+  Stop further file transfers after failure, stop remaining checks after a
+  detected daemon restart. No automatic sweep of packet sizes after failure.
+- No changes to target firmware, authentication, SELinux, network settings
+  or production agent. One operator-selected lab run at a time; stop if
+  the daemon exits. Native transfer compatibility remains unverified until
+  a new physical run succeeds.
+
+The synthetic frame and loopback tests verify host-side record layout,
+integrity, error handling and closure; they cannot reproduce every
+vendor daemon implementation. Do not equate CI with a physical pass.
+
+### Framed SYNC: final short-frame checksum defect (2026-12-11)
+
+Physical Android 6.0.1 loopback run of `b7767b4de7f6`, 1024-byte frame
+profile: the 1 MiB push acknowledged 1,048,512 file bytes (1032 complete
+1016-byte DATA payloads) before EOF on the final 64-byte DATA payload.
+The next transfer was skipped. The observed adbd PID remained unchanged
+and the kernel restart history showed no new entry. No complete verified
+file transfer was achieved.
+
+Source inspection of the pinned dadb 1.2.7 AdbWriter shows that its WRTE
+checksum sums the entire byte array, despite writing only the specified
+offset/length slice. This is incompatible with a partially filled reused
+buffer carrying stale nonzero bytes. The experimental adapter now passes
+an exactly sized array for partial frames. The loopback test checks actual
+WRTE checksums and includes three full 1016-byte DATA frames followed by a
+64-byte tail, plus the normal DONE and QUIT exchanges. This fixes a concrete
+client-side defect; physical confirmation and SHA-256 readback are still
+required. Do not claim that a previous daemon exit was definitively caused
+by this defect.
+
+
+### Physical API 23 qualification PASS — checksum-corrected framed SYNC
+
+On 2026-12-11 the operator supplied screenshots from the Android tester
+build `fbc360aea88a` (checksum correction), using the 1024-byte complete
+SYNC frame profile (1016-byte maximum DATA payload). Host and target were
+the same physical Allwinner ARM64 Android 6.0.1 / API 23 lab board via
+loopback. Negotiated ADB version 0x01000000, max payload 4096 bytes,
+no advertised features.
+
+| Check | 1/10 MiB run | 1/10/50 MiB run |
+| --- | --- | --- |
+| Handshake and identity | PASS | PASS |
+| Classic shell | PASS | PASS |
+| 1 MiB verified native push, independent pull, SHA-256, cleanup | PASS (2377 ms) | PASS |
+| 10 MiB verified native push, independent pull, SHA-256, cleanup | PASS (15292 ms) | PASS |
+| 50 MiB verified native push, independent pull, SHA-256, cleanup | Not selected | PASS |
+| Sleep preflight | PASS | PASS |
+| Operation timeout closes transport | PASS | PASS |
+| Reconnect after timeout | PASS | PASS |
+| Cancellation preserves interrupt flag | PASS | PASS |
+| Reconnect after cancellation | PASS | PASS |
+| 100 sequential shell commands | PASS | PASS (5749 ms) |
+| Final result | **10/10 PASS** | **11/11 PASS** |
+
+The full-run screenshot records the aggregate result and trailing checks;
+individual 50 MiB timing is not visible. The 1/10 MiB timings are from the
+earlier run. Several fresh handshakes still timed out and recovered on the
+single permitted retry; reported check durations can include connection
+setup and retry time. This is not a claim of zero connection failures.
+No new key offer was used. The screenshots are operator evidence, not an
+independent automated capture. Post-run daemon history was not supplied
+for the final successful run.
+
+The checksum fix plus framed SYNC is now physically qualified for this
+specific host/target and profile. Other frame profiles, API 19 authorization
+and transfers, and physical modern regression on the exact new candidate
+remain open. Preserve the prior release and production agent until those
+gates are reviewed.
+
+
+### Physical API 23 qualification PASS — 4096-byte profile
+
+On 2026-12-11 the operator supplied screenshots of a further full run on
+the same physical Allwinner Android 6.0.1 / API 23 ARM64 loopback board,
+using the checksum-corrected tester and the 4096-byte complete SYNC
+frame profile (4088-byte maximum DATA payload).
+
+| Check | Result | Duration |
+| --- | --- | ---: |
+| Handshake and identity | PASS | 132 ms |
+| Classic shell | PASS | 52 ms |
+| 1 MiB verified native push, independent pull, SHA-256, cleanup | PASS | 1819 ms |
+| 10 MiB verified native push, independent pull, SHA-256, cleanup | PASS | 9433 ms |
+| 50 MiB verified native push, independent pull, SHA-256, cleanup | PASS | 44854 ms |
+| Sleep preflight | PASS | 1071 ms |
+| Operation timeout closes transport | PASS | 305 ms |
+| Reconnect after timeout | PASS | 41 ms |
+| Cancellation preserves interrupt flag | PASS | 160 ms |
+| Reconnect after cancellation | PASS | 33 ms |
+| 100 sequential shell commands | PASS | 5665 ms |
+| Final result | **11/11 PASS** | |
+
+Compared with the earlier 1024-byte 1/10 MiB run, the measured 1 MiB
+and 10 MiB check durations fell by about 23% and 38%, respectively.
+These are individual end-to-end measurements, including integrity checks
+and cleanup, not isolated wire throughput or repeated benchmarks.
+The 4096-byte profile is a preferred candidate for this tested firmware;
+1024 remains the conservative default pending broader regression.
+The 512/2048 profiles, authorized KitKat run and exact-candidate modern
+hardware regression remain open. No production agent was changed.
+
+
+## Physical Android 4.4.4 target qualification — 2026-12-11
+
+**PASS: 9/9 selected hardware checks.** Operator-provided console output from the Windows Java 17 desktop runner at [7d2fe1660f85480c7ff7c6125e5f494eaf309346](https://github.com/byebird/touchbud-legacy-adb/commit/7d2fe1660f85480c7ff7c6125e5f494eaf309346), against an authorized physical RK3188 Android 4.4.4 / API 19 target over a private VPN. Report started 18:22:28 UTC. The existing authorized local key was used without a new key offer. Maven passed all 25 tests; [CI run 81](https://github.com/byebird/touchbud-legacy-adb/actions/runs/48843480610) also passed.
+
+| Check | Result | Duration |
+| --- | --- | ---: |
+| Handshake, authorization and device identity | PASS | 867 ms |
+| Classic shell output | PASS | 343 ms |
+| 1 MiB verified native push, independent pull, SHA-256 and cleanup | PASS | 137462 ms |
+| Sleep preflight | PASS | 1657 ms |
+| Operation timeout closes transport | PASS | 523 ms |
+| Reconnect after timeout | PASS | 301 ms |
+| Cancellation preserves interrupt flag | PASS | 411 ms |
+| Reconnect after cancellation | PASS | 275 ms |
+| 20 sequential shell commands | PASS | 2908 ms |
+
+Earlier runs failed during local key parsing; the desktop-only PEM reader now accepts unencrypted PKCS#1 and PKCS#8 RSA keys with LF or CRLF line endings, covered by synthetic-key tests. The corrected build then timed out reading the first handshake response (before AUTH). After the operator disconnected the concurrent standard ADB client and allowed a brief pause, the Java runner succeeded. This is evidence of a possible connection-contention issue, not proof of the daemon's exact behavior.
+
+The transfer check includes verified push, streamed read-back, independent pull and cleanup; 137.462 s is end-to-end duration, not isolated wire throughput. The 10/50 MiB tests and 100-command profile were not selected. Exact frame profile and post-run foreground state were not captured in the supplied report excerpt. The test did not install an APK or intentionally change firmware or authorization. This qualifies the **desktop client against an API 19 target**, not the standalone API 19 Android host application. The earlier modern Android 13 result used a different build; exact-candidate modern regression remains outstanding.
+
+Next: add transfer phase/progress telemetry, evaluate 4096-byte frames on approved lab hardware, test longer transfers and repeat modern regression. Avoid concurrent client sessions on affected firmware until behavior is understood. No customer identifiers, local addresses, key material or local filesystem paths are included.
+
+
+### Extended KitKat profile — transfer deadline reached (2026-12-11)
+
+Operator console output from the same desktop runner, with the 1/10/50 MiB and 100-command profile requested. The handshake passed (1005 ms), classic shell passed (310 ms), and verified 1 MiB push, independent pull, SHA-256 and cleanup passed again (129297 ms). The 10 MiB check returned SocketTimeoutException after 603114 ms. The Windows PowerShell invocation then returned to the prompt with NativeCommandError; no 50 MiB or remaining check results were supplied. This is a timed-out operation, not evidence of corrupted bytes, and the final scratch-file cleanup and daemon health have not been independently confirmed. The prior 9/9 selected-check result remains valid for the smaller profile.
+
+The default complete legacy frame size is 1024 bytes. Round-trip acknowledgement overhead over the VPN is a plausible contributor, but individual transfer phases and actual RTT were not captured. The desktop runner now offers an explicit frame profile for the verified push and its streamed read-back, retains the default profile for the separate independent pull, prints phase markers, preserves native diagnostics and stops further hardware checks after a failed transfer. Deadlines remain unchanged; first compare a bounded 1 MiB run at 4096 bytes on approved hardware before considering larger tests. These runner changes need CI and physical verification.
+
+
+### KitKat 4096-byte outgoing frame profile — 9/9 PASS (2026-12-11)
+
+Operator console output, desktop runner at [19d42294901d7529994c6064122d2f08328f000d](https://github.com/byebird/touchbud-legacy-adb/commit/19d42294901d7529994c6064122d2f08328f000d), report start 19:29:45 UTC. Before this run, the private VPN connection recovered; an authorized standard ADB check confirmed the expected model, 664.9 MiB free, no remaining qualification scratch files, and the signage player in the foreground. The standard ADB connection was then disconnected. The earlier VPN outage is documented as an observed connectivity failure, not an established consequence of the 10 MiB transfer.
+
+| Check | Result | Duration |
+| --- | --- | ---: |
+| Handshake, authorization and device identity | PASS | 995 ms |
+| Classic shell | PASS | 369 ms |
+| 1 MiB verified native push, independent pull, SHA-256 and cleanup | PASS | 78082 ms |
+| Sleep preflight | PASS | 1703 ms |
+| Operation timeout closes transport | PASS | 504 ms |
+| Reconnect after timeout | PASS | 297 ms |
+| Cancellation preserves interrupt flag | PASS | 383 ms |
+| Reconnect after cancellation | PASS | 286 ms |
+| 20 sequential shell commands | PASS | 3067 ms |
+
+The 4096-byte profile applied to outgoing frames during verified push and streamed verification, with independent pull retaining the 1024-byte default. The total check was 39.6% shorter than the previous 129297 ms run (1.66x ratio). These are separate end-to-end runs over a variable-latency VPN, not controlled throughput benchmarks. No larger transfers were selected.
+
+Follow-up candidate adds phase timings and acknowledged/received byte counts, and uses the selected outgoing frame limit for independent pull as well. Incoming SYNC DATA record sizes remain controlled by the daemon; changing the outgoing RECV frame limit does not itself enlarge incoming packets or guarantee faster downloads. The 1024-byte default and existing deadlines remain unchanged. The follow-up requires CI and a new physical run; the full 10/50 MiB profile is still unqualified.
+
+
+### KitKat 10 MiB qualification with phase instrumentation — 9/9 PASS (2026-12-11)
+
+Desktop runner source `3e7deccff01b948d1bf25e68b35f5c9c3ade2767`, UTC report start 19:40:34.911680200. Rockchip RK3188, Android 4.4.4/API 19, armeabi-v7a, classic protocol 0x01000000, negotiated payload 4096, no announced features. Maven: 27 tests, zero failures/errors/skips. Selected outgoing legacy frame limit 4096 for all phases. Incoming DATA sizes remain daemon-controlled.
+
+| Check | Result | Duration |
+| --- | --- | ---: |
+| Handshake, authorization and identity | PASS | 961 ms |
+| Classic shell | PASS | 378 ms |
+| 10 MiB verified native push, independent pull, SHA-256 and cleanup | PASS | 725385 ms |
+| Sleep preflight | PASS | 1295 ms |
+| Operation timeout closes transport | PASS | 548 ms |
+| Reconnect after timeout | PASS | 380 ms |
+| Cancellation preserves interrupt flag | PASS | 407 ms |
+| Reconnect after cancellation | PASS | 288 ms |
+| 20 sequential shell commands | PASS | 3378 ms |
+
+Phase console timings: PUSH 241859 ms; VERIFY_PULL 232971 ms; INDEPENDENT_PULL 249113 ms. The independent SHA-256 matched; cleanup is included in the passing transfer check. Remote command observation returned a 120-second kill message at 38.5% PUSH, but a subsequent read of the completed local report and phase log confirmed that the Java process continued and finished successfully. Do not equate the remote command wrapper timeout with a Java transfer failure. Overall transfer check duration includes three data passes and cleanup; the verified push/readback pair stayed within its 10-minute deadline. 50 MiB remains untested on this KitKat host-target path. No firmware or trust configuration changes were made.
+
 ## Experimental results update — 2026-12-11
 
 See the [full experimental field notes](https://github.com/byebird/touchbud-legacy-adb/blob/experiment/android6-framed-sync/FIELD_TESTS.md) for precise source revisions, hardware results and limitations. The experimental desktop KitKat adapter passed 9/9 selected physical checks in separate 1 MiB and 10 MiB runs. The 4096-byte profile 1 MiB check took 78.082 s (previous 1024-byte run: 129.297 s); the 10 MiB check took 725.385 s including verified push, streamed SHA-256, independent pull and cleanup. The 10 MiB source `3e7decc` passed 27/27 automated tests. Android 6.0.1 experimental loopback passed 11/11, including 50 MiB; Android 13 earlier desktop source passed 11/11. These are different builds, not a single release qualification. The attempted 50 MiB KitKat run did not start because TCP preflight failed. Standalone API 19 host authorization, exact-candidate modern regression and 50 MiB KitKat qualification remain open. No new release or APK is claimed.
+
+
+## Emulator qualification — 12 December 2026
+
+The candidate [`1cc4560`](https://github.com/byebird/touchbud-legacy-adb/commit/1cc45603fb7bb33d19bfce010ad4e7fe9888324f) completed [CI run #13](https://github.com/byebird/touchbud-legacy-adb/actions/runs/48949552868): **21/21 available native ADB target profiles passed** (API 15–19 and 21–36), including verified 1/10/50 MiB transfers, deadlines, cancellation and reconnection. **17/17 APK builds and local simulated resume tests passed** (API 19 and 21–36). API 22 passed on retry after a Maven Central HTTP 429; API 14, 20 and 37 had no suitable emulator image. Windows/Linux verification and the Android APK build passed. The host APK supports API 19 and later; API 15–18 were tested as targets only. These are emulator results, not full physical-device certification. Real network-disconnect resume, exact-candidate physical regression and the remaining [release gates](RELEASE_CHECKLIST.md) are open.
