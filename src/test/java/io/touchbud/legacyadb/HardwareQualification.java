@@ -150,7 +150,7 @@ public final class HardwareQualification {
             try (Dadb adb = connect(false)) {
                 require(shell(adb, "getprop ro.product.model").equalsIgnoreCase(expectedModel));
                 // Refuse to overwrite any existing path, even though a UUID collision is unlikely.
-                require(shell(adb, "if [ -e " + remote + " ]; then echo EXISTS; else echo FREE; fi").equals("FREE"));
+                require(shell(adb, "if [ -f " + remote + " ] || [ -d " + remote + " ] || [ -L " + remote + " ]; then echo EXISTS; else echo FREE; fi").equals("FREE"));
                 createdByTest = true;
                 System.out.printf("[TRANSFER] %d MiB: push and streamed SHA-256 verification; legacy frame limit %d bytes; deadline %d min%n", mib, frameLimit, transferTimeoutMinutes);
                 TransferMeter meter = new TransferMeter(Files.size(source));
@@ -174,7 +174,7 @@ public final class HardwareQualification {
             try {
                 if (createdByTest) try (Dadb adb = connect(false)) {
                     require(shell(adb, "getprop ro.product.model").equalsIgnoreCase(expectedModel));
-                    require(shell(adb, "rm -f " + remote + " && if [ -e " + remote
+                    require(shell(adb, "rm -f " + remote + " && if [ -f " + remote + " ] || [ -d " + remote + " ] || [ -L " + remote
                             + " ]; then echo PRESENT; else echo CLEAN; fi").equals("CLEAN"));
                 }
             } catch (Exception | AssertionError e) {
@@ -258,6 +258,7 @@ public final class HardwareQualification {
                 require(details.model().equalsIgnoreCase(expectedModel));
                 info.set(details);
                 link.set(adb.toString());
+                System.out.println("[LINK] " + adb);
             }
         });
         if (ready) {
