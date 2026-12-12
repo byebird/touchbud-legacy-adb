@@ -1,0 +1,59 @@
+name: Android Lollipop emulator qualification
+on:
+  push:
+    branches: ['experiment/android5-emulator']
+    paths:
+      - 'android-tester/**'
+      - 'src/main/**'
+      - '.github/workflows/android5-emulator.yml'
+      - 'scripts/emulator-resume-test.sh'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  emulator:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [21, 22]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+      - name: Build and lint API 21 candidate
+        run: gradle -p android-tester --no-daemon assembleDebug lintDebug
+      - name: Prepare isolated Android emulator
+        env:
+          API: ${{ matrix.api }}
+        run: |
+          set -euo pipefail
+          test -e /dev/kvm
+          sudo chown "$(id -u):$(id -g)" /dev/kvm
+          sdkmanager "platform-tools" "emulator" "system-images;android-${API};default;x86"
+          echo no | avdmanager create avd --force -n "legacy-api-${API}" -k "system-images;android-${API};default;x86"
+          mkdir -p emulator-results
+          nohup "$ANDROID_HOME/emulator/emulator" -avd "legacy-api-${API}" -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect -port 5554 >emulator-results/boot.log 2>&1 &
+      - name: Run actual Android local resume qualification
+        env:
+          EXPECTED_API: ${{ matrix.api }}
+        run: bash scripts/emulator-resume-test.sh
+      - name: Collect diagnostic logs
+        if: always()
+        run: |
+          mkdir -p emulator-results
+          timeout 20 adb -s emulator-5554 logcat -d >emulator-results/logcat.txt 2>&1 || true
+          timeout 10 adb -s emulator-5554 emu kill || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android-api-${{ matrix.api }}-resume-report
+          path: emulator-results/
+          if-no-files-found: warn
+          retention-days: 30
