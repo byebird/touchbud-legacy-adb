@@ -8,6 +8,9 @@ on:
       - '.github/workflows/android5-emulator.yml'
       - 'scripts/emulator-*.sh'
   workflow_dispatch:
+concurrency:
+  group: android-emulator-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
@@ -16,7 +19,7 @@ jobs:
     timeout-minutes: 55
     strategy:
       fail-fast: false
-      max-parallel: 6
+      max-parallel: 3
       matrix:
         api: [14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37]
     steps:
@@ -25,6 +28,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+          cache: maven
       - uses: android-actions/setup-android@v3
         with:
           packages: 'platform-tools'
