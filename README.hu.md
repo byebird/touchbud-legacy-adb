@@ -30,7 +30,7 @@ A [Touchbud](https://touchbud.com) moduláris digitális kijelzőrendszereket é
 
 A mindennapi munkánk során különböző gyártók eltérő korú kijelzőivel találkozunk. A Legacy ADB az eközben felmerült műszaki problémákból született. Célunk, hogy a még biztonságosan használható, megfelelő hardver hosszabb ideig maradhasson szolgálatban, és ne az eszközcsere legyen az első megoldás.
 
-A nyílt forráskódú könyvtár önálló, gyártófüggetlen hozzájárulás. Nem igényel Touchbud-előfizetést vagy fiókot; a kísérleti javítások még nem a RemoteDroid éles funkciói.
+A nyílt forráskódú könyvtár önálló, gyártófüggetlen hozzájárulás. Nem igényel Touchbud-előfizetést vagy fiókot. 2026 decembere óta a RemoteDroid eszközkezelő ügynök (0.3.84-től) az 1.0.0 RC1 forráskódját használja ADB-kapcsolataihoz és ellenőrzött fájlátviteleihez; a folytatható átvitel részeit ott még nem használja.
 
 A projekt háttere: [touchbud.com](https://touchbud.com).
 

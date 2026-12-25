@@ -1,0 +1,46 @@
+name: Publish to Maven Central
+# Manual only. Builds, tests, signs and uploads the version in pom.xml to the Central Portal.
+# The upload stops at "validated": nothing becomes public until the maintainer presses
+# Publish on https://central.sonatype.com/publishing/deployments. Central versions are permanent.
+#
+# Repository secrets (Settings > Secrets and variables > Actions):
+#   MAVEN_CENTRAL_USERNAME / MAVEN_CENTRAL_PASSWORD  Central Portal user token (not the login)
+#   MAVEN_GPG_PRIVATE_KEY                            ASCII-armored release signing key
+#   MAVEN_GPG_PASSPHRASE                             its passphrase
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version to publish; must equal the version in pom.xml
+        required: true
+permissions:
+  contents: read
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+          server-id: central
+          server-username: MAVEN_CENTRAL_USERNAME
+          server-password: MAVEN_CENTRAL_PASSWORD
+          gpg-private-key: ${{ secrets.MAVEN_GPG_PRIVATE_KEY }}
+          gpg-passphrase: MAVEN_GPG_PASSPHRASE
+      - name: Check the requested version
+        env:
+          REQUESTED: ${{ inputs.version }}
+        run: |
+          actual=$(mvn --batch-mode --no-transfer-progress help:evaluate -Dexpression=project.version -q -DforceStdout)
+          echo "pom.xml version: $actual"
+          if [ "$actual" != "$REQUESTED" ]; then echo "::error::pom.xml has $actual, not $REQUESTED"; exit 1; fi
+          case "$actual" in *SNAPSHOT*) echo "::error::SNAPSHOT versions are not published"; exit 1;; esac
+      - name: Test, sign and upload
+        env:
+          MAVEN_CENTRAL_USERNAME: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
+          MAVEN_CENTRAL_PASSWORD: ${{ secrets.MAVEN_CENTRAL_PASSWORD }}
+          MAVEN_GPG_PASSPHRASE: ${{ secrets.MAVEN_GPG_PASSPHRASE }}
+        run: mvn --batch-mode --no-transfer-progress -Prelease deploy

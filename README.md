@@ -30,11 +30,13 @@ Older operating systems still have security limitations; this adapter does not p
 
 Working with existing displays from different manufacturers and generations is a natural part of that work. Legacy ADB grew out of the technical challenges we encountered there. We want to make useful, compatible hardware last longer where it can be operated safely, rather than make replacement the default.
 
-This open-source library is a separate, vendor-independent contribution. It does not require a Touchbud subscription or account, and the experimental improvements are not yet a production RemoteDroid feature.
+This open-source library is a separate, vendor-independent contribution. It does not require a Touchbud subscription or account. Since December 2026 the RemoteDroid device-management agent (0.3.84 and later) uses the 1.0.0 RC1 sources for its ADB connections and verified pushes; the resumable-transfer parts are not used there yet. See [field evidence](FIELD_TESTS.md#exact-release-candidate-f2a1fb7-in-a-production-device-management-agent--2425-december-2026).
 
 Project background: [touchbud.com](https://touchbud.com).
 
 **Status:** 1.0.0 RC1 (release candidate; not yet a stable release). The implementation is derived from a field-tested adapter in a maintained device-management application. The extracted public snapshot passed all 11 opt-in physical hardware checks on an Amazon Fire TV Stick 4K Plus (Android 13), including verified 1, 10 and 50 MiB transfers, deadlines, cancellation and reconnection. It is not yet a qualified legacy-device release. GitHub Actions has verified the Maven build on Java 17, including the dadb ABI and loopback tests, and all ten dependency-free protocol regression checks. Independent legacy-device hardware qualification remains a release gate.
+
+**Physical qualification of the exact release candidate (25 December 2026):** the RC1 sources passed the full suite against an Android 6.0.1 legacy daemon (11/11, verified 1/10/50 MiB), as an Android 6 host (11/11) and as an Android 4.4.4 / API 19 host (11/11). Forced connection drops and stalls failed cleanly with no partial file and no replayed writes. Unanswered, refused and approved authorization prompts behaved as expected, and verified pushes of up to 19.8 MB reached a KitKat target. Still open: 50 MiB to a KitKat target, a forced disconnect on KitKat hardware, and more modern vendors. See [field evidence](FIELD_TESTS.md#physical-qualification-of-the-exact-release-candidate--25-december-2026) and the [release checklist](RELEASE_CHECKLIST.md).
 
 **Experimental hardware milestone (11 December 2026):** the updated desktop Java adapter passed [9/9 selected physical checks against Android 4.4.4 / RK3188](https://github.com/byebird/touchbud-legacy-adb/blob/experiment/android6-framed-sync/FIELD_TESTS.md#physical-android-444-target-qualification--2026-12-11), including verified 1 and 10 MiB native transfers in separate runs, timeout, cancellation and reconnection. The 10 MiB check completed in 725.385 s with a 4096-byte outgoing profile; all 27 automated tests passed on that experimental source. Android 6.0.1 loopback passed 11/11 on the checksum-corrected experimental tester; Android 13 passed 11/11 on an earlier public build. The 50 MiB KitKat run was blocked before transfer by network reachability; standalone API 19 host authorization and modern regression on the exact candidate remain open. No stable release or preview APK was replaced.
 
@@ -113,7 +115,7 @@ For another Maven project, after building and installing the local snapshot:
 
 ```xml
 <dependency>
-  <groupId>io.touchbud</groupId>
+  <groupId>io.github.byebird</groupId>
   <artifactId>legacy-adb</artifactId>
   <version>1.0.0-rc.1</version>
 </dependency>
@@ -203,6 +205,8 @@ An interrupted or failed verification can leave the destination changed.
 - **Shell results:** prefer `LegacyAdb.shellResult()`. Its exit code is empty for classic shell, whose output may include stderr. Shell v2 returns separate output and an exit code from 0 to 255. Interactive `openShell()` requires shell v2. The inherited `Dadb.shell()` API retains its synthetic zero for classic-shell compatibility.
 - **Transfers:** use the public `push()` methods for the paced legacy path. Legacy `push()` and `pull()` use framed SYNC v1. Raw streams and direct `openSync()` are not paced by this adapter. Other dadb methods are delegated; they are not all guaranteed on legacy targets.
 - **Operations:** the initial socket connection and authorization have deadlines. Operations on an established connection have a deadline when run through `runWithTimeout`.
+- **One connection at a time on some old daemons:** a tested Android 4.4.4 daemon served only one TCP connection at a time. While one connection was open, or waiting for key authorization, new connections were accepted but never answered, and timed out after 15 s. Close connections promptly and do not run two ADB clients against such a device at once.
+- **Authorization outcome:** a refused prompt and an unanswered prompt look the same to the client, because adbd sends nothing on refusal. Both end in `AdbUnauthorizedException` when the device's authorization window (about 60 s) closes.
 - This is not a wireless-debugging pairing client, device-discovery scanner, security bypass, firmware flasher or remote-control server. It does not enable TCP ADB, acquire credentials or grant permissions.
 - Because the adapter uses internal dadb ABI symbols, the pinned version and ABI regression test are part of its compatibility contract.
 

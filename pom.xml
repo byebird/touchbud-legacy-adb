@@ -2,11 +2,15 @@
 <project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
          xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
   <modelVersion>4.0.0</modelVersion>
-  <groupId>io.touchbud</groupId>
+  <!-- Maven Central namespace verified through the GitHub account byebird.
+       The Java package stays io.touchbud.legacyadb. -->
+  <groupId>io.github.byebird</groupId>
   <artifactId>legacy-adb</artifactId>
   <version>1.0.0-rc.1</version>
   <name>Legacy ADB for Java</name>
   <description>Compatibility adapter for authorized ADB connections to legacy Android devices.</description>
+  <url>https://github.com/byebird/touchbud-legacy-adb</url>
+  <inceptionYear>2026</inceptionYear>
   <licenses>
     <license>
       <name>Apache License, Version 2.0</name>
@@ -14,6 +18,26 @@
       <distribution>repo</distribution>
     </license>
   </licenses>
+  <developers>
+    <developer>
+      <id>byebird</id>
+      <name>Balázs Szaradics</name>
+      <url>https://github.com/byebird</url>
+      <organization>Touchbud</organization>
+      <organizationUrl>https://touchbud.com</organizationUrl>
+      <roles><role>maintainer</role></roles>
+    </developer>
+  </developers>
+  <scm>
+    <connection>scm:git:https://github.com/byebird/touchbud-legacy-adb.git</connection>
+    <developerConnection>scm:git:ssh://git@github.com/byebird/touchbud-legacy-adb.git</developerConnection>
+    <url>https://github.com/byebird/touchbud-legacy-adb</url>
+    <tag>HEAD</tag>
+  </scm>
+  <issueManagement>
+    <system>GitHub Issues</system>
+    <url>https://github.com/byebird/touchbud-legacy-adb/issues</url>
+  </issueManagement>
   <properties>
     <maven.compiler.release>17</maven.compiler.release>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
@@ -46,4 +70,54 @@
       </plugin>
     </plugins>
   </build>
+  <profiles>
+    <!-- Maven Central release: sources, Javadoc, GPG signatures and upload to the Central Portal.
+         Used only by .github/workflows/publish-central.yml; ordinary builds are unchanged.
+         autoPublish=false: the upload is validated, then waits in the Central Portal until the
+         maintainer presses Publish there. -->
+    <profile>
+      <id>release</id>
+      <build>
+        <plugins>
+          <plugin>
+            <groupId>org.apache.maven.plugins</groupId><artifactId>maven-source-plugin</artifactId><version>3.3.1</version>
+            <executions>
+              <execution><id>attach-sources</id><goals><goal>jar-no-fork</goal></goals></execution>
+            </executions>
+          </plugin>
+          <plugin>
+            <groupId>org.apache.maven.plugins</groupId><artifactId>maven-javadoc-plugin</artifactId><version>3.12.0</version>
+            <configuration>
+              <doclint>none</doclint>
+              <quiet>true</quiet>
+            </configuration>
+            <executions>
+              <execution><id>attach-javadocs</id><goals><goal>jar</goal></goals></execution>
+            </executions>
+          </plugin>
+          <plugin>
+            <groupId>org.apache.maven.plugins</groupId><artifactId>maven-gpg-plugin</artifactId><version>3.2.8</version>
+            <configuration>
+              <gpgArguments>
+                <arg>--pinentry-mode</arg>
+                <arg>loopback</arg>
+              </gpgArguments>
+            </configuration>
+            <executions>
+              <execution><id>sign-artifacts</id><phase>verify</phase><goals><goal>sign</goal></goals></execution>
+            </executions>
+          </plugin>
+          <plugin>
+            <groupId>org.sonatype.central</groupId><artifactId>central-publishing-maven-plugin</artifactId><version>0.12.0</version>
+            <extensions>true</extensions>
+            <configuration>
+              <publishingServerId>central</publishingServerId>
+              <autoPublish>false</autoPublish>
+              <waitUntil>validated</waitUntil>
+            </configuration>
+          </plugin>
+        </plugins>
+      </build>
+    </profile>
+  </profiles>
 </project>

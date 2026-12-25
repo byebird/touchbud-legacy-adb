@@ -30,7 +30,7 @@ Die Sicherheitsgrenzen älterer Betriebssysteme bleiben bestehen; der Adapter li
 
 Im Alltag arbeiten wir mit Displays verschiedener Hersteller und Generationen. Legacy ADB entstand aus den technischen Herausforderungen, denen wir dabei begegnet sind. Wo sich vorhandene Hardware noch sicher und sinnvoll nutzen lässt, möchten wir ihre Nutzungsdauer verlängern, statt den Austausch zur Standardlösung zu machen.
 
-Diese Open-Source-Bibliothek ist ein eigenständiger, herstellerunabhängiger Beitrag. Sie erfordert weder ein Touchbud-Abonnement noch ein Benutzerkonto; die experimentellen Verbesserungen sind noch keine produktiven RemoteDroid-Funktionen.
+Diese Open-Source-Bibliothek ist ein eigenständiger, herstellerunabhängiger Beitrag. Sie erfordert weder ein Touchbud-Abonnement noch ein Benutzerkonto. Seit Dezember 2026 nutzt der RemoteDroid-Geräteverwaltungsagent (ab 0.3.84) die Quellen von 1.0.0 RC1 für seine ADB-Verbindungen und verifizierten Übertragungen; die Teile für fortsetzbare Übertragungen werden dort noch nicht verwendet.
 
 Projekthintergrund: [touchbud.com](https://touchbud.com).
 

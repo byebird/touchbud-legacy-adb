@@ -20,3 +20,6 @@ jobs:
       - run: mvn --batch-mode --no-transfer-progress verify
       - if: runner.os == 'Linux'
         run: sh scripts/test-core.sh
+      - name: Release build check (sources + Javadoc jars; no signing, no upload)
+        if: runner.os == 'Linux'
+        run: mvn --batch-mode --no-transfer-progress -Prelease -Dgpg.skip -DskipTests package

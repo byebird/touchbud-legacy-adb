@@ -376,3 +376,68 @@ See the [full experimental field notes](https://github.com/byebird/touchbud-lega
 ## Emulator qualification — 12 December 2026
 
 The candidate [`1cc4560`](https://github.com/byebird/touchbud-legacy-adb/commit/1cc45603fb7bb33d19bfce010ad4e7fe9888324f) completed [CI run #13](https://github.com/byebird/touchbud-legacy-adb/actions/runs/48949552868): **21/21 available native ADB target profiles passed** (API 15–19 and 21–36), including verified 1/10/50 MiB transfers, deadlines, cancellation and reconnection. **17/17 APK builds and local simulated resume tests passed** (API 19 and 21–36). API 22 passed on retry after a Maven Central HTTP 429; API 14, 20 and 37 had no suitable emulator image. Windows/Linux verification and the Android APK build passed. The host APK supports API 19 and later; API 15–18 were tested as targets only. These are emulator results, not full physical-device certification. Real network-disconnect resume, exact-candidate physical regression and the remaining [release gates](RELEASE_CHECKLIST.md) are open.
+
+## Exact release candidate `f2a1fb7` in a production device-management agent — 24–25 December 2026
+
+The six library source files of 1.0.0 RC1 ([`f2a1fb7`](https://github.com/byebird/touchbud-legacy-adb/commit/f2a1fb7)) were vendored unchanged into the RemoteDroid Android device-management agent 0.3.84. Each file was checked byte for byte (SHA-256) against `git show f2a1fb7:src/main/java/io/touchbud/legacyadb/<file>.java`, and agents 0.3.85 and 0.3.86 carry the same files. The agent pins dadb 1.2.7. The library's JVM tests were converted to JUnit 4 inside the agent build (handshake 9, protocol 5, SYNC 9, resumable transfer 6) and passed. Operations below ran through the agent's neighbour-ADB repair function on production digital-signage hardware with already-authorized keys. Customer names, addresses and device identifiers are omitted. Durations are end to end, including the management console's queue and poll, and are not throughput measurements.
+
+### Legacy target: Android 4.4.4 (RK3188) from an Android 9 host — 24 December 2026
+
+| Item | Observed |
+| --- | --- |
+| Target | Rockchip RK3188, Android 4.4.4 / API 19, no root, authorized ADB over TCP on a private LAN |
+| Host | Agent 0.3.84 (exact RC sources) on an Amlogic S905X3 box, Android 9, armeabi-v7a build |
+| Link diagnostic | `protocol 0x01000000, max payload 4096 bytes, features none announced, paced push, framed SYNC v1` |
+| Probe: handshake and `getprop ro.product.model` | PASS (`rk3188`), 7 s |
+| Classic shell: release and SDK, `df /data`, directory listing, focused window | PASS (`4.4.4`, `19`), 3 s |
+| `pushVerified`: 3,525,228-byte file, framed SYNC v1, streamed SHA-256 read-back | PASS: `3cffd44ed281fe5e2579ddb96b6645ebbb2ef291d79c5f373f4e52aef9093603` read back, equal to the source file; 67 s |
+| Cleanup: `rm`, listing confirms removal | PASS |
+
+Not exercised on this target: independent pull, the 1/10/50 MiB set, timeout, cancellation, forced disconnect, reconnection and authorization refusal (the host key was already trusted). The host was Android 9, so this is not standalone API 19 host qualification.
+
+### Modern targets — 24–25 December 2026
+
+| Target | Link features | Operation | Result |
+| --- | --- | --- | --- |
+| Android 9, Amlogic S905X3, loopback | protocol `0x01000001`, max payload 1 MiB, `stat_v2, cmd, shell_v2` | `pushVerified` 3,525,228 bytes and shell cleanup | PASS, SHA-256 match, 13 s |
+| Android 9, Amlogic S905X3, loopback | as above | Probe | PASS |
+| Android 9, Rockchip (Bomaker A8), loopback | `cmd, stat_v2, shell_v2` | Probe; agent start-up handshake | PASS |
+| Android 9 (API 28), Amlogic S905X3 (Vontar X3), 2 devices, loopback | `stat_v2, cmd, shell_v2` | Agent start-up handshake | PASS |
+| Android 11 (API 30), Rockchip (HK1 Max), loopback | includes `abb_exec`, `sendrecv_v2_brotli` | Agent start-up handshake | PASS |
+| Android 11 (API 30), X4 (2 devices) and UGOOS X4Q, loopback | includes `sendrecv_v2`, `fixed_push_mkdir` | Agent start-up handshake; APK install, 8,418,940 bytes | PASS (install not SHA-verified) |
+| Android 13, loopback | — | APK install, 8,418,940 bytes | PASS (install not SHA-verified) |
+
+Failure path observed: an Android 7.1.2 (RK3288) target with no ADB listener on port 5555 produced a clean `connect timed out` with one retry and no hang. This covers the connect-timeout path, not authorization refusal.
+
+**What this closes:** handshake and classic shell on the exact release candidate against an API 19 target, plus SHA-256-verified 3.36 MiB pushes on API 19 and Android 9, and handshakes on the exact candidate across Android 9–13 from several vendors. The gaps this left were mostly closed the next day; see the next section. Console transcripts are retained privately because they contain customer identifiers.
+
+## Physical qualification of the exact release candidate — 25 December 2026
+
+All runs used the exact `f2a1fb7` sources. Desktop runs used `HardwareQualification` and `LocalAdbKeyLoader` compiled from a clean checkout with dadb 1.2.7 and Okio 3.6.0. Android runs used this repository's CI artifact `legacy-adb-android-tester` (run 48993425651, tag `v1.0.0-rc.1`, APK SHA-256 `999ad629…`, `SOURCE_COMMIT f2a1fb7` embedded). Network runs used the RemoteDroid agent with the byte-identical vendored files. The unedited runner reports are in [docs/field-reports/2026-12-25](docs/field-reports/2026-12-25/README.md).
+
+### Android 6.0.1 legacy daemon (Allwinner, API 23, arm64-v8a)
+
+Link: `protocol 0x01000000, max payload 4096 bytes, features none announced, paced push, framed SYNC v1`, the legacy path.
+
+| Host | Run | Result |
+| --- | --- | --- |
+| Windows, Java 17, direct TCP over Wi-Fi | Full qualification: verified push with streamed read-back, independent pull and SHA-256 for 1, 10 and 50 MiB (14.8 s, 133 s, 603.8 s), cleanup proven by listing, sleep preflight, timeout closes transport, reconnect, cancellation keeps the interrupt flag, reconnect, 100 sequential shell commands | **11/11 PASS** |
+| Windows, Java 17, through a local relay | Forced disconnect during a 10 MiB verified push, triggered at about 2 MiB. DROP (TCP reset on both sockets): `IOException` 28 ms after the drop. STALL (packets black-holed, sockets left open): `SocketTimeoutException` at the 45 s operation deadline, 26.5 s after the stall. In both cases the daemon left no partial file, nothing grew during the next 5 s (no write replay), and a fresh connection then completed a verified 1 MiB push. | **2/2 PASS** |
+| Android tester on the device itself (API 23 host), loopback | Standard run; then 1/10/50 MiB (3.4 s, 24.1 s, 115.4 s) | **10/10 PASS**, **11/11 PASS** |
+
+An earlier attempt through an `adb forward` over USB stopped at 852,424 acknowledged bytes when a second ADB server on the PC took over the USB device. The library failed cleanly (`Legacy SYNC DATA failed after 852424 acknowledged file bytes`). It is recorded as an environment fault, not a library result.
+
+### Android 4.4.4 (Rockchip RK3188, API 19, no root, `ro.adb.secure=1`)
+
+| Role | Run | Result |
+| --- | --- | --- |
+| **API 19 host**: Android tester on the KitKat device, target an Amlogic S905X3 box on Android 9 over a LAN | Full qualification including 1, 10 and 50 MiB with SHA-256 (50 MiB in 419.5 s), timeout, cancellation, both reconnects and 100 shell commands | **11/11 PASS** |
+| API 19 host, authorization against the Android 9 daemon: no answer | `AdbUnauthorizedException` after 60,288 ms; Android closed the dialog when the connection ended | PASS (expected failure) |
+| API 19 host, authorization: refused at once | `AdbUnauthorizedException` after 60,208 ms. Android 9 adbd sends nothing on refusal, so a refusal and an unanswered prompt look the same to the client. | PASS (expected failure) |
+| API 19 host, authorization: approved ("Always allow") | Handshake 13.6 s including the tap, then the full suite passed; the test key was removed from the target afterwards | PASS |
+| **KitKat target**, RemoteDroid agent (Android 9 host, trusted key) | `pushVerified` of 2,427,034, 7,349,920 and 19,805,994 bytes (the last in 396 s end to end, about 100 KB/s each way), each read back with a matching SHA-256 and removed | PASS |
+| KitKat target, Android tester with a new key | The framework received the key each time (`UsbDebuggingManager: Received public key`), but the full-screen kiosk app kept the approval dialog from staying visible, so the key could not be approved remotely; three offers ended in `AdbUnauthorizedException` after 60–65 s | Not completed |
+
+**Field finding: this KitKat daemon serves one TCP connection at a time.** While one connection is open, or waiting for key authorization, new connections are accepted but never read: they stay in `CLOSE_WAIT` with the 32-byte header unread and time out after 15 s. Even an already-trusted connection timed out until the 60 s authorization window ended. The two self-test runs on the KitKat device (report 06) failed this way because another ADB session was open at that moment, not because loopback is unsupported.
+
+**Still open after this run:** a 50 MiB transfer to a KitKat target with the tester (the device's approval dialog cannot be reached remotely, and the agent path stops at its 540 s push budget, about 20 MB at this link speed), forced disconnect on KitKat hardware, the API 19 host self-test with authorization, and modern targets from more vendors.
