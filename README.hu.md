@@ -59,7 +59,7 @@ mvn verify
 mvn install
 ```
 
-A könyvtár a dadb 1.2.7 verziójára épül. A fejlesztői snapshot nincs a Maven Centralon. Csak saját vagy kifejezetten engedélyezett készüléken, megbízható hálózaton használd, meglévő jóváhagyott ADB-kulccsal. Soha ne tedd az ADB-portot közvetlenül elérhetővé a nyilvános interneten.
+A könyvtár a dadb 1.2.7 verziójára épül. Az 1.0.0-rc.1 kiadásjelölt 2026. december 25. óta elérhető a Maven Centralon (`io.github.byebird:legacy-adb:1.0.0-rc.1`). Csak saját vagy kifejezetten engedélyezett készüléken, megbízható hálózaton használd, meglévő jóváhagyott ADB-kulccsal. Soha ne tedd az ADB-portot közvetlenül elérhetővé a nyilvános interneten.
 
 ## További dokumentáció
 

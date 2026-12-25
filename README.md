@@ -111,7 +111,7 @@ The dependency-free tests can also run without Maven:
 sh scripts/test-core.sh
 ```
 
-For another Maven project, after building and installing the local snapshot:
+For another Maven project, add the release candidate from Maven Central:
 
 ```xml
 <dependency>
@@ -121,7 +121,7 @@ For another Maven project, after building and installing the local snapshot:
 </dependency>
 ```
 
-This version is **not published to Maven Central**.
+1.0.0-rc.1 has been on [Maven Central](https://central.sonatype.com/artifact/io.github.byebird/legacy-adb) since 25 December 2026, with signed sources and Javadoc. It is a release candidate, not a stable release: see the [release checklist](RELEASE_CHECKLIST.md). A local `mvn install` builds the same coordinates.
 
 ## Use
 

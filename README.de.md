@@ -59,7 +59,7 @@ mvn verify
 mvn install
 ```
 
-Die Bibliothek verwendet dadb 1.2.7. Der Entwicklungs-Snapshot ist nicht auf Maven Central veröffentlicht. Verwende ausschließlich eigene oder ausdrücklich autorisierte Geräte, ein vertrauenswürdiges Netzwerk und bereits genehmigte ADB-Schlüssel. ADB-Ports dürfen nicht direkt dem öffentlichen Internet ausgesetzt werden.
+Die Bibliothek verwendet dadb 1.2.7. Der Release-Kandidat 1.0.0-rc.1 ist seit dem 25. Dezember 2026 auf Maven Central veröffentlicht (`io.github.byebird:legacy-adb:1.0.0-rc.1`). Verwende ausschließlich eigene oder ausdrücklich autorisierte Geräte, ein vertrauenswürdiges Netzwerk und bereits genehmigte ADB-Schlüssel. ADB-Ports dürfen nicht direkt dem öffentlichen Internet ausgesetzt werden.
 
 ## Weitere Dokumentation
 

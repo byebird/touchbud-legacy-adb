@@ -42,7 +42,7 @@ Current version: **1.0.0 RC1**. Version metadata changed after the emulator-qual
 - [ ] Add a separate authorization preflight and clearer pending/denied/timeout feedback.
 - [ ] Repeat modern-target regression against the exact release candidate and record model, firmware, transport and results across additional vendors. Partial: full suite against Android 9 (Amlogic S905X3) from an API 19 host, a verified push on Android 9, and handshakes on Android 9–13 (Amlogic, Rockchip, X4/X4Q).
 - [ ] Verify release-candidate provenance, licenses and dependency inventory; confirm private vulnerability reporting is enabled before a stable release.
-- [ ] Maven Central: namespace `io.github.byebird` (verified through the GitHub account), signed sources and Javadoc. The `release` profile and the manual [publish workflow](.github/workflows/publish-central.yml) are prepared; the upload waits in the Central Portal until the maintainer publishes it.
+- [x] Maven Central: `io.github.byebird:legacy-adb:1.0.0-rc.1` published 25 December 2026 with signed sources and Javadoc, through the manual [publish workflow](.github/workflows/publish-central.yml). A stable 1.0.0 follows once the gates above close.
 
 ## Unstable-network qualification
 
